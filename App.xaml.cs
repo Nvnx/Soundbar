@@ -1,0 +1,339 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using NAudio.CoreAudioApi;
+using Soundbar.Audio;
+using Soundbar.Interop;
+using Soundbar.Shell;
+using Soundbar.UI;
+using Soundbar.ViewModels;
+
+namespace Soundbar;
+
+public partial class App : Application
+{
+    private const int FlyoutHotkeyId = 1, MicHotkeyId = 2;
+    private const int TrayWheelStep = 1;
+    private const int FirstAppHotkeyId = 100;
+    private const int AppHotkeyStep = 2;     // volume change per press of an app's shortcut
+
+    private Mutex? _mutex;
+    private AppSettings _settings = null!;
+    private AudioService _audio = null!;   // playback: also drives the tray icon
+    private AudioService _inputs = null!;  // microphones and other recording devices
+    private TrayIcon _tray = null!;
+    private FlyoutWindow _flyout = null!;
+    private TaskbarCover? _cover;
+    private Toast? _toast;
+    // Registered app shortcuts: hotkey id -> app key and what it does.
+    private readonly Dictionary<int, (string Key, AppShortcut Kind)> _appHotkeys = new();
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        _mutex = new Mutex(true, @"Local\Soundbar.SingleInstance", out bool isFirstInstance);
+        if (!isFirstInstance)
+        {
+            _mutex = null;
+            Shutdown();
+            return;
+        }
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log.Error("Unhandled", args.Exception);
+            args.Handled = true;
+        };
+
+        ThemeService.Apply(Resources, ThemeService.AppsLight);
+        _settings = AppSettings.Load();
+        HiddenApps.Attach(_settings);
+        AppPrefs.Attach(_settings);
+        _audio = new AudioService(Dispatcher, DataFlow.Render);
+        _inputs = new AudioService(Dispatcher, DataFlow.Capture);
+
+        var viewModel = new FlyoutViewModel(_audio, _inputs, _settings);
+        _flyout = new FlyoutWindow(viewModel, _settings);
+
+        _tray = new TrayIcon { WheelEnabled = _settings.ScrollOnTrayIcon };
+        _tray.Click += _flyout.ToggleFromTray;
+        _tray.MenuRequested += ShowTrayMenu;
+        _tray.MiddleClick += ToggleMute;
+        _tray.Wheel += StepVolume;
+        _tray.HotKey += id =>
+        {
+            if (id == FlyoutHotkeyId) _flyout.Toggle();
+            else if (id == MicHotkeyId) ToggleMicMute();
+            else if (_appHotkeys.TryGetValue(id, out var target)) RunAppHotkey(target.Key, target.Kind);
+        };
+        _tray.AppearanceChanged += OnAppearanceChanged;
+
+        _audio.DefaultStateChanged += UpdateTray;
+        UpdateTray();
+        ApplyHotkey();
+        ApplyMicHotkey();
+        ApplyAppHotkeys();
+        ApplyCoverSetting();
+
+        PinTrayIcon();
+
+        // Command-line switches: --open shows the flyout, --pin keeps it open, --settings opens settings.
+        if (e.Args.Contains("--pin")) _flyout.Pinned = true;
+        if (e.Args.Contains("--open")) _flyout.ShowFlyout();
+        if (e.Args.Contains("--settings")) _flyout.ShowSettings();
+
+        // First ever start: ask once whether to launch at sign-in.
+        if (!_settings.StartupPromptAnswered)
+        {
+            if (StartupRegistration.IsEnabled)
+            {
+                _settings.StartupPromptAnswered = true;
+                _settings.Save();
+            }
+            else
+            {
+                _flyout.ShowStartupPrompt();
+            }
+        }
+    }
+
+    // Explorer creates its record for a new tray icon a moment after the icon is added,
+    // so retry briefly until it exists.
+    private void PinTrayIcon()
+    {
+        int attempts = 0;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            if (_tray.PinToTaskbar() || ++attempts >= 10) timer.Stop();
+        };
+        timer.Start();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (_mutex != null)
+        {
+            Native.UnregisterHotKey(_tray.Handle, FlyoutHotkeyId);
+            Native.UnregisterHotKey(_tray.Handle, MicHotkeyId);
+            UnregisterAppHotkeys();
+            _tray.Dispose();
+            _audio.Dispose();
+            _inputs.Dispose();
+            _mutex.Dispose();
+        }
+        base.OnExit(e);
+    }
+
+    /// <summary>Registers the open-flyout shortcut from settings. Returns false if it is taken.</summary>
+    internal bool ApplyHotkey() => RegisterHotkey(FlyoutHotkeyId, _settings.HotkeyModifiers, _settings.HotkeyKey);
+
+    /// <summary>Same, for the mute-microphone shortcut.</summary>
+    internal bool ApplyMicHotkey() => RegisterHotkey(MicHotkeyId, _settings.MicHotkeyModifiers, _settings.MicHotkeyKey);
+
+    /// <summary>
+    /// Registers every app's shortcuts from settings. Returns the ones that could not be
+    /// registered (taken by another program, or used twice).
+    /// </summary>
+    internal HashSet<(string Key, AppShortcut Kind)> ApplyAppHotkeys()
+    {
+        UnregisterAppHotkeys();
+        var failed = new HashSet<(string, AppShortcut)>();
+        int id = FirstAppHotkeyId;
+        foreach (AppPref pref in AppPrefs.All)
+        {
+            foreach (AppShortcut kind in Enum.GetValues<AppShortcut>())
+            {
+                (int modifiers, int key) = pref.GetShortcut(kind);
+                if (key == 0) continue;
+                // Holding a volume key keeps stepping; mute fires once per press.
+                if (RegisterHotkey(id, modifiers, key, repeat: kind != AppShortcut.Mute))
+                    _appHotkeys[id++] = (pref.Key, kind);
+                else
+                    failed.Add((pref.Key, kind));
+            }
+        }
+        return failed;
+    }
+
+    private void UnregisterAppHotkeys()
+    {
+        foreach (int id in _appHotkeys.Keys) Native.UnregisterHotKey(_tray.Handle, id);
+        _appHotkeys.Clear();
+    }
+
+    /// <summary>Lets go of every shortcut while one is being recorded in settings.</summary>
+    internal void SuspendHotkeys()
+    {
+        Native.UnregisterHotKey(_tray.Handle, FlyoutHotkeyId);
+        Native.UnregisterHotKey(_tray.Handle, MicHotkeyId);
+        UnregisterAppHotkeys();
+    }
+
+    private bool RegisterHotkey(int id, int modifiers, int key, bool repeat = false)
+    {
+        Native.UnregisterHotKey(_tray.Handle, id);
+        if (key == 0) return true;
+        const uint noRepeat = 0x4000;
+        return Native.RegisterHotKey(_tray.Handle, id, (uint)modifiers | (repeat ? 0 : noRepeat), (uint)key);
+    }
+
+    /// <summary>
+    /// One press of an app's shortcut. Acts on the app on every device it is playing through,
+    /// and says what happened in a toast, since the flyout is usually closed (or a game is in front).
+    /// </summary>
+    private void RunAppHotkey(string key, AppShortcut kind)
+    {
+        List<AppViewModel> apps = _audio.Devices.SelectMany(d => d.Apps)
+            .Where(a => string.Equals(a.Key, key, StringComparison.OrdinalIgnoreCase)).ToList();
+        _toast ??= new Toast();
+        if (apps.Count == 0)
+        {
+            string name = AppPrefs.Find(key)?.Name ?? "App";
+            _toast.Show("", false, name, "Not running");
+            return;
+        }
+
+        AppViewModel first = apps[0];
+        switch (kind)
+        {
+            case AppShortcut.Mute:
+                bool mute = !first.IsMuted;
+                foreach (AppViewModel app in apps) app.IsMuted = mute;
+                break;
+            default:
+                int level = Math.Clamp(first.Volume + (kind == AppShortcut.VolumeUp ? AppHotkeyStep : -AppHotkeyStep), 0, 100);
+                foreach (AppViewModel app in apps) app.Volume = level;
+                break;
+        }
+        string detail = first.IsMuted ? "Muted" : $"Volume {first.Volume}";
+        if (first.IsLocked) detail += " (locked)";
+        _toast.Show(first.Glyph, first.IsMuted, first.Name, detail, first.Icon, first.Volume, first.IsMuted);
+    }
+
+    internal void ApplyTraySettings() => _tray.WheelEnabled = _settings.ScrollOnTrayIcon;
+
+    /// <summary>
+    /// Turns the "replace the Windows volume icon" cover on or off. While the cover is on screen
+    /// it is Soundbar's icon, so the separate tray icon is withdrawn; whenever the cover cannot
+    /// be placed, the tray icon comes back.
+    /// </summary>
+    internal void ApplyCoverSetting()
+    {
+        if (_settings.ReplaceWindowsIcon && _cover == null)
+        {
+            _cover = new TaskbarCover();
+            _cover.Clicked += _flyout.ToggleFromTray;
+            _cover.MenuRequested += () => ShowTrayMenu(_cover);
+            _cover.MiddleClicked += ToggleMute;
+            _cover.Wheel += delta =>
+            {
+                if (_settings.ScrollOnTrayIcon) StepVolume(delta);
+            };
+            _cover.CoveringChanged += () => _tray.Visible = _cover is not { IsCovering: true };
+            // The cover is owned by the taskbar. If Windows ever closes it along with its owner,
+            // fall back to the tray icon and build a new cover.
+            TaskbarCover created = _cover;
+            created.Closed += (_, _) =>
+            {
+                if (_cover != created) return;
+                _cover = null;
+                _tray.Visible = true;
+                if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(ApplyCoverSetting);
+            };
+            UpdateTray();
+            _cover.Start();
+        }
+        else if (!_settings.ReplaceWindowsIcon && _cover != null)
+        {
+            TaskbarCover cover = _cover;
+            _cover = null;
+            cover.Stop();
+            cover.Close();
+            _tray.Visible = true;
+        }
+    }
+
+    private void ToggleMute()
+    {
+        if (_audio.Default is { } device) device.IsMuted = !device.IsMuted;
+    }
+
+    // The shortcut works with the flyout closed, so say what happened on screen.
+    private void ToggleMicMute()
+    {
+        DeviceViewModel? mic = _inputs.Default;
+        if (mic != null) mic.IsMuted = !mic.IsMuted;
+        _toast ??= new Toast();
+        _toast.ShowMic(mic?.IsMuted, mic?.Name);
+    }
+
+    private void StepVolume(int wheelDelta)
+    {
+        if (_audio.Default is { } device) device.Volume += Math.Sign(wheelDelta) * TrayWheelStep;
+    }
+
+    // Full path: a bare "control.exe" would be looked up through the current directory and PATH.
+    internal static void OpenSoundControlPanel() =>
+        Launch(System.IO.Path.Combine(Environment.SystemDirectory, "control.exe"), "mmsys.cpl");
+
+    internal static void Launch(string target, string? arguments = null)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target, arguments ?? "") { UseShellExecute = true });
+        }
+        catch
+        {
+        }
+    }
+
+    private void UpdateTray()
+    {
+        DeviceViewModel? device = _audio.Default;
+        string tip = device == null ? "No playback device"
+            : device.IsMuted ? $"{device.Name}: Muted"
+            : $"{device.Name}: {device.Volume}%";
+        bool windowsStyle = _settings.UseWindowsIcon;
+        _tray.Update(device?.Volume ?? 0, device?.IsMuted ?? true, tip, ThemeService.SystemLight, windowsStyle);
+        _cover?.Update(device?.Volume ?? 0, device?.IsMuted ?? true, tip, device?.Name, windowsStyle);
+    }
+
+    /// <summary>Redraws the tray icon and cover after the icon-style setting changed.</summary>
+    internal void ApplyIconStyle() => UpdateTray();
+
+    private void OnAppearanceChanged()
+    {
+        ThemeService.Apply(Resources, ThemeService.AppsLight);
+        UpdateTray();
+        _flyout.ApplyTheme();
+        _cover?.ApplyTheme();
+    }
+
+    private void ShowTrayMenu() => ShowTrayMenu(null);
+
+    /// <param name="above">The taskbar cover when the menu was requested from it.</param>
+    private void ShowTrayMenu(UIElement? above)
+    {
+        ContextMenu menu = Menus.Create();
+        if (_audio.Devices.Count > 0)
+        {
+            menu.Items.Add(Menus.Caption("Playback device"));
+            foreach (DeviceViewModel device in _audio.Devices.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                string id = device.Id;
+                menu.Items.Add(Menus.Item(device.Name, () => DefaultDevice.Set(id), device.IsDefault));
+            }
+            menu.Items.Add(new Separator());
+        }
+        menu.Items.Add(Menus.Item("Sound settings", () => Launch("ms-settings:sound"), glyph: ""));
+        menu.Items.Add(Menus.Item("Windows volume mixer", () => Launch("ms-settings:apps-volume"), glyph: ""));
+        menu.Items.Add(Menus.Item("Sound control panel", OpenSoundControlPanel, glyph: ""));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Menus.Item("Settings", _flyout.ShowSettings, glyph: ""));
+        menu.Items.Add(Menus.Item("Exit", Shutdown, glyph: ""));
+        Menus.OpenFromTray(menu, above, _tray.Handle);
+    }
+}
