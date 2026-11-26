@@ -8,6 +8,7 @@ A per-app volume mixer that lives in the Windows system tray, in the spirit of E
 - Under the master volume, the flyout lists every app that made a sound in the last two minutes, on **any** playback device; apps on another device show its name. **All devices** (or **All apps** with one device) shows everything, quiet apps included.
 - **Right-click an app → Lock volume** holds it at its level: changes the app (or anything else) makes are put back. Moving its slider in Soundbar moves the lock.
 - **Right-click an app → Shortcuts…** sets global volume down / up / mute keys for that app (2 per press, hold to repeat). They work with a full-screen app in front and show a small toast with the new level.
+- **Settings → Output devices / Input devices** sets the order devices appear in (flyout, pickers, tray menu) and hides the ones you never use. **Right-click a device → Hide device** does the same from the mixer. The default device always shows, even if hidden.
 - **Click an icon** to mute/unmute. **Right-click an app** to move it to another playback device; **right-click a device** to make it the default.
 - **Scroll** over the tray icon to change the volume, **middle-click** to mute.
 - **Right-click** the tray icon to switch the default device or open the Windows sound pages and Soundbar's settings.

@@ -42,6 +42,7 @@ internal sealed class FlyoutViewModel : ObservableObject
                 foreach (AppViewModel app in d.Apps) app.RefreshHidden();
             UpdateActive();
         };
+        DeviceLayout.Changed += Rebuild;
         AppPrefs.LockChanged += () =>
         {
             foreach (AppViewModel app in AllApps()) app.RefreshLock();
@@ -87,7 +88,7 @@ internal sealed class FlyoutViewModel : ObservableObject
     // With one device the button still matters: it shows the apps that are quiet right now.
     public bool CanExpand => _playback.Devices.Count > 0;
     public bool HasNoDevices => _playback.Devices.Count == 0;
-    public string ExpandLabel => IsExpanded ? "Show less" : _playback.Devices.Count > 1 ? "All devices" : "All apps";
+    public string ExpandLabel => IsExpanded ? "Show less" : DeviceLayout.Visible(_playback.Devices).Count > 1 ? "All devices" : "All apps";
     public string ExpandGlyph => IsExpanded ? "" : "";
 
     public void OnOpening()
@@ -151,7 +152,9 @@ internal sealed class FlyoutViewModel : ObservableObject
     private void UpdateActive()
     {
         long now = Environment.TickCount64;
-        var wanted = AllApps().Where(a => !a.IsHidden && now - a.LastHeard < ActiveWindowMs).ToHashSet();
+        // Apps on a hidden device stay out too (the default device is never hidden from view).
+        var wanted = AllApps().Where(a => !a.IsHidden && now - a.LastHeard < ActiveWindowMs
+                                          && (a.Device.IsDefault || !DeviceLayout.IsHidden(a.Device.Id))).ToHashSet();
         bool changed = false;
         for (int i = ActiveApps.Count - 1; i >= 0; i--)
         {
@@ -188,10 +191,10 @@ internal sealed class FlyoutViewModel : ObservableObject
 
         AudioService audio = _playback;
         DeviceViewModel? def = audio.Default;
+        // Collapsed: the default device. Expanded: every device that is not hidden, in the user's order.
         var wanted = new List<DeviceViewModel>();
-        if (def != null) wanted.Add(def);
-        if (IsExpanded || def == null)
-            wanted.AddRange(audio.Devices.Where(d => d != def).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase));
+        if (IsExpanded || def == null) wanted.AddRange(DeviceLayout.Visible(audio.Devices));
+        else wanted.Add(def);
 
         if (!wanted.SequenceEqual(VisibleDevices))
         {

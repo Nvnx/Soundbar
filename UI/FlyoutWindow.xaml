@@ -13,6 +13,35 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
+        <!-- One device on the settings page: name, move up / down, hide / show -->
+        <DataTemplate x:Key="DeviceLayoutRow">
+            <DockPanel Margin="16,0,6,0">
+                <Button x:Name="HideButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="30"
+                        Height="30" FontSize="13" Content="&#xE7B3;" ToolTip="Hide"
+                        ToolTipService.InitialShowDelay="600" Click="OnDeviceHideToggleClick" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="30" Height="30"
+                        FontSize="11" Content="&#xE70D;" ToolTip="Move down" ToolTipService.InitialShowDelay="600"
+                        IsEnabled="{Binding CanMoveDown}" Click="OnDeviceMoveDownClick" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="30" Height="30"
+                        FontSize="11" Content="&#xE70E;" ToolTip="Move up" ToolTipService.InitialShowDelay="600"
+                        IsEnabled="{Binding CanMoveUp}" Click="OnDeviceMoveUpClick" />
+                <TextBlock x:Name="DeviceName" Text="{Binding Name}" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
+                           ToolTipService.InitialShowDelay="600" />
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsHidden}" Value="True">
+                    <Setter TargetName="DeviceName" Property="Opacity" Value="0.45" />
+                    <Setter TargetName="HideButton" Property="Content" Value="&#xED1A;" />
+                    <Setter TargetName="HideButton" Property="ToolTip" Value="Show" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDefault}" Value="True">
+                    <Setter TargetName="HideButton" Property="IsEnabled" Value="False" />
+                    <Setter TargetName="HideButton" Property="ToolTip" Value="The default device always shows" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
         <!-- One app: icon (click to mute), name above its volume slider, level -->
         <DataTemplate x:Key="AppTemplate">
             <Grid x:Name="Row" Height="50" Margin="6,0,12,0" Background="Transparent"
@@ -139,6 +168,8 @@
         <AdornerDecorator>
         <Grid>
           <!-- Settings page, swapped in place of the mixer by the gear button -->
+          <!-- Wheel-scrolls (no bar) when the device lists make it taller than the screen -->
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <StackPanel x:Name="SettingsView" Visibility="Collapsed" Margin="0,0,0,12">
             <DockPanel Margin="6,6,12,4">
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="32" Height="32"
@@ -220,6 +251,16 @@
                 </StackPanel>
             </DockPanel>
 
+            <!-- Order and visibility of devices in the flyout and pickers -->
+            <TextBlock Style="{StaticResource SectionCaption}" Text="Output devices" />
+                <ItemsControl x:Name="OutputDevicesList" Focusable="False" Margin="0,2,0,0"
+                              ItemTemplate="{StaticResource DeviceLayoutRow}" />
+            <StackPanel x:Name="InputDevicesSection">
+                <TextBlock Style="{StaticResource SectionCaption}" Text="Input devices" />
+                    <ItemsControl x:Name="InputDevicesList" Focusable="False" Margin="0,2,0,0"
+                                  ItemTemplate="{StaticResource DeviceLayoutRow}" />
+            </StackPanel>
+
             <!-- Only there while some app has shortcuts -->
             <StackPanel x:Name="AppShortcutsSection">
                 <TextBlock Style="{StaticResource SectionCaption}" Text="App shortcuts" />
@@ -263,6 +304,7 @@
             <TextBlock x:Name="VersionText" FontSize="11" Margin="16,6,16,0"
                        Foreground="{DynamicResource Brush.TextTertiary}" />
           </StackPanel>
+          </ScrollViewer>
 
           <!-- One app's shortcuts, opened from its right-click menu or from settings -->
           <StackPanel x:Name="ShortcutsView" Visibility="Collapsed" Margin="0,0,0,12">

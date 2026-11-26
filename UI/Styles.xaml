@@ -51,6 +51,9 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Pressed}" />
                             <Setter TargetName="Content" Property="Opacity" Value="0.7" />
                         </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Content" Property="Opacity" Value="0.3" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

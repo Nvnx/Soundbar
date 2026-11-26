@@ -34,6 +34,12 @@ internal sealed class AppSettings
     /// <summary>Apps the user chose to leave out of the mixer (see <see cref="Shell.HiddenApps"/>).</summary>
     public List<HiddenApp> HiddenApps { get; set; } = new();
 
+    /// <summary>Device ids in the user's order, playback and recording mixed (see <see cref="DeviceLayout"/>).</summary>
+    public List<string> DeviceOrder { get; set; } = new();
+
+    /// <summary>Devices left out of Soundbar's lists.</summary>
+    public List<HiddenDevice> HiddenDevices { get; set; } = new();
+
     /// <summary>Locked volumes and shortcuts per app (see <see cref="Shell.AppPrefs"/>).</summary>
     public List<AppPref> AppPrefs { get; set; } = new();
 

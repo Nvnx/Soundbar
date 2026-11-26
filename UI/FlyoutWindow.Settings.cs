@@ -15,6 +15,10 @@ public partial class FlyoutWindow
     private sealed record HotkeyRow(Button Button, Button Clear, TextBlock Hint, string HintText,
         Func<(int Modifiers, int Key)> Get, Action<int, int> Set, Func<bool> Apply);
 
+    /// <summary>One device on the settings page.</summary>
+    private sealed record DeviceLayoutItem(string Id, string Name, bool IsInput, bool IsHidden, bool IsDefault,
+        bool CanMoveUp, bool CanMoveDown);
+
     private HotkeyRow[] _hotkeyRows = Array.Empty<HotkeyRow>();
     private HotkeyRow[] _appHotkeyRows = Array.Empty<HotkeyRow>();
     private HotkeyRow? _recording;
@@ -94,6 +98,7 @@ public partial class FlyoutWindow
             }
             ShowHiddenApps();
             ShowAppShortcutsList();
+            ShowDeviceLayout();
             Version? version = Assembly.GetExecutingAssembly().GetName().Version;
             VersionText.Text = $"Soundbar {version?.ToString(3)}";
         }
@@ -318,6 +323,66 @@ public partial class FlyoutWindow
             Key.Back => "Backspace",
             _ => key.ToString(),
         };
+    }
+
+    private void ShowDeviceLayout()
+    {
+        OutputDevicesList.ItemsSource = DeviceLayoutItems(_viewModel.Playback.Devices, false);
+        List<DeviceLayoutItem> inputs = DeviceLayoutItems(_viewModel.Recording.Devices, true);
+        InputDevicesList.ItemsSource = inputs;
+        InputDevicesSection.Visibility = inputs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static List<DeviceLayoutItem> DeviceLayoutItems(IEnumerable<ViewModels.DeviceViewModel> devices, bool input)
+    {
+        List<ViewModels.DeviceViewModel> ordered = DeviceLayout.Order(devices);
+        return ordered.Select((d, i) => new DeviceLayoutItem(d.Id, d.Name, input, DeviceLayout.IsHidden(d.Id),
+            d.IsDefault, i > 0, i < ordered.Count - 1)).ToList();
+    }
+
+    private void OnDeviceMoveUpClick(object sender, RoutedEventArgs e) => MoveDevice(sender, -1);
+
+    private void OnDeviceMoveDownClick(object sender, RoutedEventArgs e) => MoveDevice(sender, 1);
+
+    private void MoveDevice(object sender, int delta)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not DeviceLayoutItem item) return;
+        DeviceLayout.Move(item.IsInput ? _viewModel.Recording.Devices : _viewModel.Playback.Devices, item.Id, delta);
+        ShowDeviceLayout();
+        // Keep the keyboard on the same device's button so repeated presses keep moving it.
+        Dispatcher.BeginInvoke(() => FocusDeviceButton(item.IsInput ? InputDevicesList : OutputDevicesList, item.Id,
+            delta < 0 ? "Move up" : "Move down"), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private static void FocusDeviceButton(ItemsControl list, string id, string tooltip)
+    {
+        foreach (object entry in list.Items)
+        {
+            if (entry is not DeviceLayoutItem item || item.Id != id) continue;
+            if (list.ItemContainerGenerator.ContainerFromItem(entry) is not DependencyObject row) return;
+            Button? button = FindButton(row, tooltip);
+            if (button is { IsEnabled: true }) button.Focus();
+            return;
+        }
+    }
+
+    private static Button? FindButton(DependencyObject parent, string tooltip)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            DependencyObject child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is Button b && Equals(b.ToolTip, tooltip)) return b;
+            if (FindButton(child, tooltip) is { } found) return found;
+        }
+        return null;
+    }
+
+    private void OnDeviceHideToggleClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not DeviceLayoutItem item) return;
+        if (item.IsHidden) DeviceLayout.Show(item.Id);
+        else DeviceLayout.Hide(item.Id, item.Name);
+        ShowDeviceLayout();
     }
 
     private void ShowHiddenApps()

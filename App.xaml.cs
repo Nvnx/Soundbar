@@ -51,6 +51,7 @@ public partial class App : Application
         _settings = AppSettings.Load();
         HiddenApps.Attach(_settings);
         AppPrefs.Attach(_settings);
+        DeviceLayout.Attach(_settings);
         _audio = new AudioService(Dispatcher, DataFlow.Render);
         _inputs = new AudioService(Dispatcher, DataFlow.Capture);
 
@@ -321,7 +322,7 @@ public partial class App : Application
         if (_audio.Devices.Count > 0)
         {
             menu.Items.Add(Menus.Caption("Playback device"));
-            foreach (DeviceViewModel device in _audio.Devices.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))
+            foreach (DeviceViewModel device in DeviceLayout.Visible(_audio.Devices))
             {
                 string id = device.Id;
                 menu.Items.Add(Menus.Item(device.Name, () => DefaultDevice.Set(id), device.IsDefault));

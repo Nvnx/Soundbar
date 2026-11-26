@@ -287,7 +287,7 @@ public partial class FlyoutWindow : Window
     {
         ContextMenu menu = Menus.Create();
         menu.Items.Add(Menus.Caption(caption));
-        var ordered = devices.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        List<DeviceViewModel> ordered = DeviceLayout.Visible(devices);
         foreach (DeviceViewModel device in ordered)
         {
             string id = device.Id;
@@ -347,6 +347,13 @@ public partial class FlyoutWindow : Window
         menu.Items.Add(Menus.Item("Set as default device", () => DefaultDevice.Set(device.Id), device.IsDefault));
         menu.Items.Add(Menus.Item("Set as default communications device",
             () => DefaultDevice.SetCommunications(device.Id)));
+        // The default device always shows, so hiding it would do nothing until another takes over.
+        if (!device.IsDefault)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Menus.Item("Hide device",
+                () => ChangeContent(() => DeviceLayout.Hide(device.Id, device.Name)), glyph: ""));
+        }
         Menus.Open(menu);
     }
 
@@ -377,8 +384,7 @@ public partial class FlyoutWindow : Window
             menu.Items.Add(new Separator());
             menu.Items.Add(Menus.Caption("Play on"));
             menu.Items.Add(Menus.Item("Default device", () => app.MoveTo(null), pinned == null));
-            foreach (DeviceViewModel device in _viewModel.Playback.Devices
-                         .OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))
+            foreach (DeviceViewModel device in DeviceLayout.Visible(_viewModel.Playback.Devices))
             {
                 string id = device.Id;
                 menu.Items.Add(Menus.Item(device.Name, () => app.MoveTo(id),
