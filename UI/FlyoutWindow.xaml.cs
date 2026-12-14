@@ -46,6 +46,7 @@ public partial class FlyoutWindow : Window
         Body.RenderTransform = _bodyShift;
         CreateHotkeyRows();
         CreateAppHotkeyRows();
+        CreateFeatureRows();
 
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
         Native.SetToolWindow(_hwnd); // keep it out of Alt+Tab

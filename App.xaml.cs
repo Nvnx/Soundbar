@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using NAudio.CoreAudioApi;
 using Soundbar.Audio;
+using Soundbar.Features;
 using Soundbar.Interop;
 using Soundbar.Shell;
 using Soundbar.UI;
@@ -16,6 +17,7 @@ public partial class App : Application
     private const int FlyoutHotkeyId = 1, MicHotkeyId = 2;
     private const int TrayWheelStep = 1;
     private const int FirstAppHotkeyId = 100;
+    private const int FirstProfileHotkeyId = 1000;
     private const int AppHotkeyStep = 2;     // volume change per press of an app's shortcut
 
     private Mutex? _mutex;
@@ -28,6 +30,15 @@ public partial class App : Application
     private Toast? _toast;
     // Registered app shortcuts: hotkey id -> app key and what it does.
     private readonly Dictionary<int, (string Key, AppShortcut Kind)> _appHotkeys = new();
+    // Registered profile shortcuts: hotkey id -> profile.
+    private readonly Dictionary<int, AudioProfile> _profileHotkeys = new();
+    private AppTracker _apps = null!;
+    private Ducking? _ducking;
+
+    internal ProfileManager Profiles { get; private set; } = null!;
+    internal DeviceRuleManager DeviceRules { get; private set; } = null!;
+    internal Ducking Ducking => _ducking!;
+    internal AppTracker Apps => _apps;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -54,6 +65,10 @@ public partial class App : Application
         DeviceLayout.Attach(_settings);
         _audio = new AudioService(Dispatcher, DataFlow.Render);
         _inputs = new AudioService(Dispatcher, DataFlow.Capture);
+        _apps = new AppTracker(_audio, Dispatcher);
+        Profiles = new ProfileManager(_audio, _inputs, _apps, _settings);
+        DeviceRules = new DeviceRuleManager(_audio, _apps, _settings);
+        _ducking = new Ducking(_apps, _settings, Dispatcher);
 
         var viewModel = new FlyoutViewModel(_audio, _inputs, _settings);
         _flyout = new FlyoutWindow(viewModel, _settings);
@@ -61,13 +76,14 @@ public partial class App : Application
         _tray = new TrayIcon { WheelEnabled = _settings.ScrollOnTrayIcon };
         _tray.Click += _flyout.ToggleFromTray;
         _tray.MenuRequested += ShowTrayMenu;
-        _tray.MiddleClick += ToggleMute;
+        _tray.MiddleClick += MiddleClickMute;
         _tray.Wheel += StepVolume;
         _tray.HotKey += id =>
         {
             if (id == FlyoutHotkeyId) _flyout.Toggle();
             else if (id == MicHotkeyId) ToggleMicMute();
             else if (_appHotkeys.TryGetValue(id, out var target)) RunAppHotkey(target.Key, target.Kind);
+            else if (_profileHotkeys.TryGetValue(id, out AudioProfile? profile)) SwitchProfile(profile);
         };
         _tray.AppearanceChanged += OnAppearanceChanged;
 
@@ -76,6 +92,7 @@ public partial class App : Application
         ApplyHotkey();
         ApplyMicHotkey();
         ApplyAppHotkeys();
+        ApplyProfileHotkeys();
         ApplyCoverSetting();
 
         PinTrayIcon();
@@ -120,6 +137,8 @@ public partial class App : Application
             Native.UnregisterHotKey(_tray.Handle, FlyoutHotkeyId);
             Native.UnregisterHotKey(_tray.Handle, MicHotkeyId);
             UnregisterAppHotkeys();
+            UnregisterProfileHotkeys();
+            _ducking?.Dispose();
             _tray.Dispose();
             _audio.Dispose();
             _inputs.Dispose();
@@ -159,6 +178,40 @@ public partial class App : Application
         return failed;
     }
 
+    /// <summary>
+    /// Registers the profile shortcuts (only while profiles are on). Returns the profiles whose
+    /// shortcut could not be registered.
+    /// </summary>
+    internal HashSet<AudioProfile> ApplyProfileHotkeys()
+    {
+        UnregisterProfileHotkeys();
+        var failed = new HashSet<AudioProfile>();
+        if (!_settings.ProfilesEnabled) return failed;
+        int id = FirstProfileHotkeyId;
+        foreach (AudioProfile profile in _settings.Profiles)
+        {
+            if (profile.HotkeyKey == 0) continue;
+            if (RegisterHotkey(id, profile.HotkeyModifiers, profile.HotkeyKey)) _profileHotkeys[id++] = profile;
+            else failed.Add(profile);
+        }
+        return failed;
+    }
+
+    private void UnregisterProfileHotkeys()
+    {
+        foreach (int id in _profileHotkeys.Keys) Native.UnregisterHotKey(_tray.Handle, id);
+        _profileHotkeys.Clear();
+    }
+
+    /// <summary>Switches to a profile and says so, since the flyout is usually closed.</summary>
+    internal void SwitchProfile(AudioProfile profile)
+    {
+        if (!_settings.ProfilesEnabled) return;
+        Profiles.Apply(profile);
+        _toast ??= new Toast();
+        _toast.Show("", false, profile.Name, "Profile on");
+    }
+
     private void UnregisterAppHotkeys()
     {
         foreach (int id in _appHotkeys.Keys) Native.UnregisterHotKey(_tray.Handle, id);
@@ -171,6 +224,7 @@ public partial class App : Application
         Native.UnregisterHotKey(_tray.Handle, FlyoutHotkeyId);
         Native.UnregisterHotKey(_tray.Handle, MicHotkeyId);
         UnregisterAppHotkeys();
+        UnregisterProfileHotkeys();
     }
 
     private bool RegisterHotkey(int id, int modifiers, int key, bool repeat = false)
@@ -228,7 +282,7 @@ public partial class App : Application
             _cover = new TaskbarCover();
             _cover.Clicked += _flyout.ToggleFromTray;
             _cover.MenuRequested += () => ShowTrayMenu(_cover);
-            _cover.MiddleClicked += ToggleMute;
+            _cover.MiddleClicked += MiddleClickMute;
             _cover.Wheel += delta =>
             {
                 if (_settings.ScrollOnTrayIcon) StepVolume(delta);
@@ -255,6 +309,11 @@ public partial class App : Application
             cover.Close();
             _tray.Visible = true;
         }
+    }
+
+    private void MiddleClickMute()
+    {
+        if (_settings.MiddleClickMute) ToggleMute();
     }
 
     private void ToggleMute()
@@ -326,6 +385,16 @@ public partial class App : Application
             {
                 string id = device.Id;
                 menu.Items.Add(Menus.Item(device.Name, () => DefaultDevice.Set(id), device.IsDefault));
+            }
+            menu.Items.Add(new Separator());
+        }
+        if (_settings.ProfilesEnabled && _settings.Profiles.Count > 0)
+        {
+            menu.Items.Add(Menus.Caption("Profile"));
+            foreach (AudioProfile profile in _settings.Profiles)
+            {
+                AudioProfile chosen = profile;
+                menu.Items.Add(Menus.Item(profile.Name, () => SwitchProfile(chosen), Profiles.Active == profile));
             }
             menu.Items.Add(new Separator());
         }

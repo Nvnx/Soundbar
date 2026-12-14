@@ -61,6 +61,7 @@ internal sealed class AppViewModel : ObservableObject
     private double _peak;
     private long _localChange;
     private long _lastHeard = long.MinValue / 2;
+    private float _duck = 1f;
 
     public AppViewModel(DeviceViewModel device, AppIdentity identity, Dispatcher ui)
     {
@@ -162,6 +163,26 @@ internal sealed class AppViewModel : ObservableObject
         private set => Set(ref _peak, value);
     }
 
+    /// <summary>The processes behind this row (none for system sounds).</summary>
+    public uint[] ProcessIds => _sessions.Select(s => s.ProcessId).Where(p => p != 0).Distinct().ToArray();
+
+    /// <summary>
+    /// Plays the app at this share (0..1) of its own volume, for auto-ducking. Applied through
+    /// the sessions' channel volumes, so the volume the app shows, and any lock, stay as they are.
+    /// </summary>
+    /// <param name="force">Writes it even when unchanged: clears a level left behind by a crash.</param>
+    public void SetDuck(float factor, bool force = false)
+    {
+        factor = Math.Clamp(factor, 0f, 1f);
+        if (!force && Math.Abs(factor - _duck) < 0.001f) return;
+        _duck = factor;
+        Session[] sessions = _sessions;
+        AudioThread.Post(() =>
+        {
+            foreach (Session s in sessions) SessionChannels.SetAll(s.Control, factor);
+        });
+    }
+
     /// <summary>The device this app was explicitly routed to, or null when it follows the default.</summary>
     public string? PinnedDeviceId
     {
@@ -189,6 +210,7 @@ internal sealed class AppViewModel : ObservableObject
 
         int level = _volume;
         bool mute = _muted;
+        float duck = _duck;
         AudioThread.Post(() =>
         {
             try
@@ -199,6 +221,8 @@ internal sealed class AppViewModel : ObservableObject
                     control.SimpleAudioVolume.Volume = level / 100f;
                     control.SimpleAudioVolume.Mute = mute;
                 }
+                // A row being ducked ducks its new sessions too.
+                if (duck < 1f) SessionChannels.SetAll(control, duck);
                 control.RegisterEventClient(session);
                 // A session that ended before anyone was listening never reports it: without
                 // this check its row would stay for good.

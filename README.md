@@ -10,7 +10,7 @@ A per-app volume mixer that lives in the Windows system tray, in the spirit of E
 - **Right-click an app → Shortcuts…** sets global volume down / up / mute keys for that app (2 per press, hold to repeat). They work with a full-screen app in front and show a small toast with the new level.
 - **Settings → Output devices / Input devices** sets the order devices appear in (flyout, pickers, tray menu) and hides the ones you never use. **Right-click a device → Hide device** does the same from the mixer. The default device always shows, even if hidden.
 - **Click an icon** to mute/unmute. **Right-click an app** to move it to another playback device; **right-click a device** to make it the default.
-- **Scroll** over the tray icon to change the volume, **middle-click** to mute.
+- **Scroll** over the tray icon to change the volume, **middle-click** to mute (each can be turned off in settings).
 - **Right-click** the tray icon to switch the default device or open the Windows sound pages and Soundbar's settings.
 
 ## Settings
@@ -19,9 +19,13 @@ The gear button in the flyout (or **Settings** in the tray menu) swaps the mixer
 
 - Start with Windows
 - Scroll on the tray icon to change volume
+- Middle-click the tray icon to mute
 - **Replace the Windows volume icon** – Windows 11 has no supported way to remove its own speaker icon (the old `HideSCAVolume` policy is ignored on 24H2+), so Soundbar covers it instead: a tiny always-on-top window sits exactly over the built-in icon, painted in the taskbar's colour, showing Soundbar's icon. Soundbar's separate tray icon is withdrawn while the cover is up. It stays directly above the taskbar, so it is only out of sight when the taskbar is (a full-screen app in front, or auto-hide). Nothing inside Explorer is modified.
 - **Use the original Windows icon** – Soundbar's icon (tray and cover) is drawn as the stock Windows volume glyph instead of Soundbar's own speaker-and-slider mark, so with the cover on the taskbar looks unchanged.
 - Global shortcuts to open the flyout and to mute the default microphone
+- **Audio profiles** (off by default) – **Save current as a profile** stores the default output and input device plus every running app's volume and mute, as a named set such as "Gaming" or "Meeting". Switch to one from the **Profile** list in the tray menu, its **Switch** button, or a global shortcut set on its page. Devices that are not connected are left alone. Apps the profile lists that start later get their level too, until another profile is switched to (not kept across restarts). **Save current into it** updates a profile.
+- **Device rules** (off by default) – for a chosen playback device, such as headphones: while it is connected it can become the default device, and chosen apps are moved to it (also when they start later). When it is unplugged the moved apps follow the default again and the device that was the default before it comes back. A device already connected when Soundbar starts moves its apps but does not take over as the default.
+- **Auto-ducking** (off by default) – while a call app makes sound, other apps drop to a set share of their own volume (or go silent), then come back about a second and a half after it goes quiet. Known call apps (Discord, Teams, Zoom, Slack, Skype, Webex, Mumble, TeamSpeak, Signal, Telegram, WhatsApp) trigger it unless turned off, and more apps can be added. With no **Apps to lower** chosen, every other app is lowered. The drop is applied through each app's channel levels, so the sliders, the Windows mixer and locked volumes do not move.
 
 Settings are stored in `%AppData%\Soundbar\settings.json`; unexpected errors are logged to `error.log` next to it.
 

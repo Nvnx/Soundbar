@@ -67,7 +67,8 @@ internal sealed class SpeakerGlyph : FrameworkElement
 /// and it never climbs over other windows either: it is kept directly above the taskbar in the
 /// stack, so whatever is in front of the taskbar (a game, a screen dimmer, a capture overlay)
 /// is in front of the cover in the same way. Only a taskbar that has slid off the screen
-/// (auto-hide) takes the cover with it.
+/// (auto-hide) takes the cover with it, and a full-screen window over the taskbar hides it
+/// (see <see cref="FullScreenAbove"/>).
 /// </summary>
 internal sealed class TaskbarCover : Window
 {
@@ -189,7 +190,11 @@ internal sealed class TaskbarCover : Window
     }
 
     /// <param name="OnTop">False when the cover is in position but the taskbar is drawn over it.</param>
-    private sealed record Placement(IntPtr Taskbar, RECT Bounds, byte[] Column, bool OnTop);
+    /// <param name="Monitor">The screen the icon is on.</param>
+    /// <param name="UnderFullScreen">A full-screen window is over the taskbar: the cover keeps its
+    /// place but is hidden.</param>
+    private sealed record Placement(IntPtr Taskbar, RECT Bounds, byte[] Column, bool OnTop, RECT Monitor,
+        bool UnderFullScreen);
 
     // A lookup that fails once (Explorer busy, the tray being rebuilt) must not uncover the
     // Windows icon: the last placement is kept for this many polls first.
@@ -224,7 +229,12 @@ internal sealed class TaskbarCover : Window
                 await Task.Delay(WatchMs);
                 // Windows re-stacks the taskbar when it is clicked or when a full-screen window
                 // comes and goes, and does not always bring the cover along.
-                if (_lastPlacement != null && _placed != null) EnsureAboveTaskbar(_lastPlacement.Taskbar);
+                if (_lastPlacement is { UnderFullScreen: false } && _placed != null) EnsureAboveTaskbar(_lastPlacement.Taskbar);
+                // A game going full screen (or giving the screen back) must hide or show the
+                // cover at once, not on the next full probe.
+                if (_lastPlacement is { } current &&
+                    FullScreenAbove(current.Taskbar, current.Monitor) != current.UnderFullScreen)
+                    break;
                 if (_lastPlacement is { } last && TaskbarVolumeLocator.CurrentBounds() is RECT now &&
                     (now.Left != last.Bounds.Left || now.Top != last.Bounds.Top ||
                      now.Right != last.Bounds.Right || now.Bottom != last.Bounds.Bottom))
@@ -286,9 +296,41 @@ internal sealed class TaskbarCover : Window
         // overlay or a menu's backdrop over the cover is over the Windows icon just the same.
         // Put it back first, and only report the taskbar as being in front (which brings the
         // tray icon out and shifts the whole tray) when that keeps failing.
-        if (_placed == null || EnsureAboveTaskbar(taskbar)) _buried = 0;
+        // Under a full-screen window the cover is hidden: no fighting the game for a place in the stack.
+        bool fullScreen = FullScreenAbove(taskbar, monitor.rcMonitor);
+        if (fullScreen || _placed == null || EnsureAboveTaskbar(taskbar)) _buried = 0;
         else if (_buried < BuriedPollsAllowed) _buried++;
-        return new Placement(taskbar, bounds, column, _buried < BuriedPollsAllowed);
+        return new Placement(taskbar, bounds, column, _buried < BuriedPollsAllowed, monitor.rcMonitor, fullScreen);
+    }
+
+    /// <summary>
+    /// True while a window covering the whole screen is stacked above the taskbar: a game, or a
+    /// video played full screen. The cover should be under it, like the taskbar, but some games
+    /// (The Finals, for one) keep it from getting there, so it hides instead. Nothing shows in its
+    /// place: the taskbar and the Windows icon are behind the game too. When the taskbar comes
+    /// back in front (the Windows key, Alt+Tab) this turns false and the cover shows again.
+    /// Click-through overlays (Discord, Steam, GPU stats) spanning the screen do not count.
+    /// </summary>
+    private bool FullScreenAbove(IntPtr taskbar, RECT screen)
+    {
+        if (IsLifted(taskbar)) return false;
+        IntPtr window = taskbar;
+        for (int i = 0; i < 1000; i++) // the stack can change under the walk; never loop forever
+        {
+            window = Native.GetWindow(window, Native.GW_HWNDPREV);
+            if (window == IntPtr.Zero) return false;
+            if (window == _hwnd || !Native.IsWindowVisible(window)) continue;
+            if (!Native.GetWindowRect(window, out RECT rect) || rect.Left > screen.Left || rect.Top > screen.Top ||
+                rect.Right < screen.Right || rect.Bottom < screen.Bottom)
+                continue;
+            if ((Native.GetWindowLongPtr(window, Native.GWL_EXSTYLE).ToInt64() & Native.WS_EX_TRANSPARENT) != 0)
+                continue;
+            if (Native.DwmGetWindowAttribute(window, Native.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 &&
+                cloaked != 0)
+                continue;
+            return true;
+        }
+        return false;
     }
 
     private const int BuriedPollsAllowed = 3;
@@ -429,6 +471,8 @@ internal sealed class TaskbarCover : Window
         return false;
     }
 
+    private bool _wasHiddenForFullScreen;
+
     private void Apply(Placement? placement)
     {
         // "Covering" means the Windows icon really is hidden behind ours. When the cover is in
@@ -450,8 +494,24 @@ internal sealed class TaskbarCover : Window
             // its owner whatever happens (Start and search included), so make the taskbar ours.
             if (_interop.Owner != placement.Taskbar) _interop.Owner = placement.Taskbar;
 
-            PlaceAboveTaskbar(placement.Taskbar, b.Left, b.Top, b.Width, b.Height, 0);
-            if (!IsVisible) Show();
+            PlaceAboveTaskbar(placement.Taskbar, b.Left, b.Top, b.Width, b.Height,
+                placement.UnderFullScreen ? Native.SWP_NOZORDER : 0);
+            // Under a full-screen game it keeps its place and still counts as covering, so the
+            // tray icon does not come and go (and shift the tray) every time a game starts.
+            if (placement.UnderFullScreen)
+            {
+                if (IsVisible)
+                {
+                    Hide();
+                    Log.Info("Taskbar cover", "hidden: a full-screen window is over the taskbar");
+                }
+            }
+            else if (!IsVisible)
+            {
+                Show();
+                if (_wasHiddenForFullScreen) Log.Info("Taskbar cover", "shown again: nothing full screen over the taskbar");
+            }
+            _wasHiddenForFullScreen = placement.UnderFullScreen;
         }
         else if (IsVisible)
         {

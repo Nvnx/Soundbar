@@ -53,7 +53,7 @@ public partial class FlyoutWindow
             () => _shortcutsApp == null || !CurrentApp.ApplyAppHotkeys().Contains((_shortcutsApp.Key, kind)));
 
     private HotkeyRow RowFor(object sender) =>
-        _hotkeyRows.Concat(_appHotkeyRows).First(r => r.Button == sender || r.Clear == sender);
+        _hotkeyRows.Concat(_appHotkeyRows).Append(_profileHotkeyRow).First(r => r.Button == sender || r.Clear == sender);
 
     private static App CurrentApp => (App)Application.Current;
 
@@ -99,6 +99,7 @@ public partial class FlyoutWindow
             ShowHiddenApps();
             ShowAppShortcutsList();
             ShowDeviceLayout();
+            ShowFeatureSettings();
             Version? version = Assembly.GetExecutingAssembly().GetName().Version;
             VersionText.Text = $"Soundbar {version?.ToString(3)}";
         }
@@ -107,6 +108,7 @@ public partial class FlyoutWindow
             StopRecording();
         }
         LeaveShortcutsPage();
+        LeaveFeaturePages();
         SettingsView.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         MixerView.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -213,6 +215,7 @@ public partial class FlyoutWindow
         _recording = null;
         foreach (HotkeyRow row in _hotkeyRows) row.Apply();
         CurrentApp.ApplyAppHotkeys();
+        CurrentApp.ApplyProfileHotkeys();
     }
 
     private void OnHotkeyLostFocus(object sender, KeyboardFocusChangedEventArgs e)
