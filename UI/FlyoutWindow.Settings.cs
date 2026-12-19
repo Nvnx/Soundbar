@@ -88,6 +88,7 @@ public partial class FlyoutWindow
         if (visible)
         {
             StartupToggle.IsChecked = StartupRegistration.IsEnabled;
+            UpdatesToggle.IsChecked = _settings.CheckForUpdates;
             ScrollToggle.IsChecked = _settings.ScrollOnTrayIcon;
             ReplaceIconToggle.IsChecked = _settings.ReplaceWindowsIcon;
             WindowsIconToggle.IsChecked = _settings.UseWindowsIcon;
@@ -176,6 +177,17 @@ public partial class FlyoutWindow
         bool wanted = StartupToggle.IsChecked == true;
         if (!StartupRegistration.SetEnabled(wanted)) StartupToggle.IsChecked = !wanted;
     }
+
+    private void OnUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        _settings.CheckForUpdates = UpdatesToggle.IsChecked == true;
+        _settings.Save();
+        CurrentApp.ApplyUpdateSetting();
+    }
+
+    private void OnReportBugClick(object sender, RoutedEventArgs e) => CurrentApp.OpenBugReport();
+
+    private void OnCheckUpdatesClick(object sender, RoutedEventArgs e) => _ = CurrentApp.CheckForUpdatesAsync(asked: true);
 
     private void OnScrollClick(object sender, RoutedEventArgs e)
     {

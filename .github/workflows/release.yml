@@ -1,0 +1,75 @@
+# Builds and publishes a release, and runs for nothing else. Pushing a tag vX.Y.Z is the only way
+# in: no branch push, pull request or manual run starts it, so nothing unfinished is ever built
+# into a download. A release only appears once every check below has passed and the exe is
+# uploaded; until then it is a draft, which the in-app updater never looks at.
+#
+# The updater (Shell/UpdateService.cs) looks for an asset named Soundbar.exe and checks it against
+# the SHA-256 digest GitHub publishes for every release asset.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the main-branch check below needs the history
+
+      - name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = ([xml](Get-Content Soundbar.csproj -Raw)).Project.PropertyGroup.Version |
+              Where-Object { $_ } | Select-Object -First 1
+
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "Tag $env:TAG is not a release tag (vX.Y.Z)."
+          }
+          if ($env:TAG -ne "v$version") {
+            throw "Tag $env:TAG does not match <Version>$version</Version> in Soundbar.csproj. Bump the version, then tag."
+          }
+
+          # Only what has landed on main is released: a tag on a work-in-progress branch is refused.
+          git fetch origin main --quiet
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0) { throw "Tag $env:TAG points at a commit that is not on main." }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build the download
+        run: |
+          dotnet publish Soundbar.csproj -c Release -r win-x64 --self-contained false `
+              -p:PublishSingleFile=true -o dist
+          if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+          if (-not (Test-Path dist/Soundbar.exe)) { throw "dist/Soundbar.exe was not built." }
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # A draft first, with the exe on it; published only once it is up.
+          gh release create $env:TAG dist/Soundbar.exe `
+              --draft --verify-tag --title "Soundbar $($env:TAG.TrimStart('v'))" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw "Could not create the release." }
+
+          gh release edit $env:TAG --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw "Could not publish the release." }

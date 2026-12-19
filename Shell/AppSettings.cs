@@ -23,6 +23,9 @@ internal sealed class AppSettings
     /// <summary>Draw the stock Windows volume glyph as Soundbar's icon instead of its own mark.</summary>
     public bool UseWindowsIcon { get; set; }
 
+    /// <summary>Look for a new release on GitHub after starting and once a day.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     /// <summary>The first-run "start with Windows?" question has been answered.</summary>
     public bool StartupPromptAnswered { get; set; }
 

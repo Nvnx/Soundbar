@@ -230,6 +230,16 @@
             </DockPanel>
 
             <DockPanel Margin="16,9,16,9">
+                <CheckBox x:Name="UpdatesToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                          Click="OnUpdatesClick" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Check for updates" />
+                    <TextBlock Style="{StaticResource Description}"
+                               Text="Looks for a new version on GitHub once a day." />
+                </StackPanel>
+            </DockPanel>
+
+            <DockPanel Margin="16,9,16,9">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="HotkeyButton" Style="{StaticResource StandardButton}" MinWidth="112"
                             Click="OnHotkeyClick" PreviewKeyDown="OnHotkeyKeyDown"
@@ -428,6 +438,8 @@
                 <Button Style="{StaticResource TextButton}" Content="Sound settings" Click="OnSoundSettingsClick" />
                 <Button Style="{StaticResource TextButton}" Content="Volume mixer" Click="OnVolumeMixerClick" />
                 <Button Style="{StaticResource TextButton}" Content="Control panel" Click="OnControlPanelClick" />
+                <Button Style="{StaticResource TextButton}" Content="Report a bug" Click="OnReportBugClick" />
+                <Button Style="{StaticResource TextButton}" Content="Check for updates" Click="OnCheckUpdatesClick" />
             </WrapPanel>
             <TextBlock x:Name="VersionText" FontSize="11" Margin="16,6,16,0"
                        Foreground="{DynamicResource Brush.TextTertiary}" />

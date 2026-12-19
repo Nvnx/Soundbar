@@ -45,8 +45,11 @@ public partial class App : Application
         base.OnStartup(e);
 
         _mutex = new Mutex(true, @"Local\Soundbar.SingleInstance", out bool isFirstInstance);
+        // After an update the new exe starts while the old copy is still closing: wait for it.
+        if (!isFirstInstance && e.Args.Contains(RestartedSwitch)) isFirstInstance = WaitForPreviousCopy(_mutex);
         if (!isFirstInstance)
         {
+            _mutex.Dispose();
             _mutex = null;
             Shutdown();
             return;
@@ -97,6 +100,9 @@ public partial class App : Application
 
         PinTrayIcon();
 
+        UpdateService.RemoveLeftovers();
+        ScheduleUpdateCheck(UpdateFirstCheck);
+
         // Command-line switches: --open shows the flyout, --pin keeps it open, --settings opens settings.
         if (e.Args.Contains("--pin")) _flyout.Pinned = true;
         if (e.Args.Contains("--open")) _flyout.ShowFlyout();
@@ -142,6 +148,8 @@ public partial class App : Application
             _tray.Dispose();
             _audio.Dispose();
             _inputs.Dispose();
+            // Let go of it now, so a copy started by an update can take over straight away.
+            try { _mutex.ReleaseMutex(); } catch (ApplicationException) { }
             _mutex.Dispose();
         }
         base.OnExit(e);
@@ -402,8 +410,188 @@ public partial class App : Application
         menu.Items.Add(Menus.Item("Windows volume mixer", () => Launch("ms-settings:apps-volume"), glyph: ""));
         menu.Items.Add(Menus.Item("Sound control panel", OpenSoundControlPanel, glyph: ""));
         menu.Items.Add(new Separator());
+        AddSupportItems(menu);
         menu.Items.Add(Menus.Item("Settings", _flyout.ShowSettings, glyph: ""));
         menu.Items.Add(Menus.Item("Exit", Shutdown, glyph: ""));
         Menus.OpenFromTray(menu, above, _tray.Handle);
     }
+
+    /// <summary>Report a bug, update and check-for-updates items, put just above Settings.</summary>
+    private void AddSupportItems(ContextMenu menu)
+    {
+        if (_update is { } update)
+        {
+            string label = UpdateService.CanInstall(update) ? "Update to" : "Download";
+            menu.Items.Add(Menus.Item($"{label} Soundbar {update.Version}…", ApplyUpdate, glyph: ""));
+        }
+        menu.Items.Add(Menus.Item("Report a bug", OpenBugReport, glyph: ""));
+        menu.Items.Add(Menus.Item("Check for updates", () => _ = CheckForUpdatesAsync(asked: true), glyph: ""));
+        menu.Items.Add(new Separator());
+    }
+
+    // --- Bug reports ---
+
+    internal void OpenBugReport() => BugReportWindow.ShowOrActivate(DescribeForReport);
+
+    /// <summary>The settings and state that matter when reading a bug report.</summary>
+    private string DescribeForReport()
+    {
+        string device = _audio.Default is { } d ? $"{_audio.Devices.Count} playback, default has {d.Apps.Count} apps" : "no default playback device";
+        return $"Devices: {device}; {_inputs.Devices.Count} recording\n" +
+               $"Cover Windows icon: {_settings.ReplaceWindowsIcon} (covering: {_cover?.IsCovering == true}); " +
+               $"Windows icon style: {_settings.UseWindowsIcon}; profiles: {_settings.ProfilesEnabled} ({_settings.Profiles.Count}); " +
+               $"device rules: {_settings.DeviceRulesEnabled} ({_settings.DeviceRules.Count}); ducking: {_settings.DuckingEnabled}; " +
+               $"locked or shortcut apps: {AppPrefs.All.Count()}; update checks: {_settings.CheckForUpdates}";
+    }
+
+    // --- Updates ---
+
+    internal const string RestartedSwitch = "--restarted";
+
+    private static readonly TimeSpan UpdateFirstCheck = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan UpdateEvery = TimeSpan.FromHours(24);
+    private static readonly TimeSpan UpdateRetry = TimeSpan.FromHours(1);
+
+    private DispatcherTimer? _updateTimer;
+    private UpdateService.Release? _update;   // a newer release, once one is known
+    private bool _updateBusy;                 // checking or installing
+    private string? _updateNotified;          // version already announced
+
+    /// <summary>Waits for the copy an update replaced to let go of the single-instance claim.</summary>
+    private static bool WaitForPreviousCopy(Mutex mutex)
+    {
+        try
+        {
+            return mutex.WaitOne(TimeSpan.FromSeconds(20));
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;   // it exited without letting go; the claim is ours now
+        }
+    }
+
+    /// <summary>The next automatic check, or none when automatic checks are off.</summary>
+    internal void ScheduleUpdateCheck(TimeSpan delay)
+    {
+        if (_updateTimer is null)
+        {
+            _updateTimer = new DispatcherTimer(DispatcherPriority.Background);
+            _updateTimer.Tick += (_, _) =>
+            {
+                _updateTimer.Stop();
+                if (_updateBusy) ScheduleUpdateCheck(UpdateRetry);
+                else _ = CheckForUpdatesAsync(asked: false);
+            };
+        }
+
+        _updateTimer.Stop();
+        if (!_settings.CheckForUpdates) return;
+
+        _updateTimer.Interval = delay;
+        _updateTimer.Start();
+    }
+
+    /// <summary>Called when the setting is turned on or off.</summary>
+    internal void ApplyUpdateSetting() => ScheduleUpdateCheck(UpdateFirstCheck);
+
+    /// <param name="asked">The user wants to hear the outcome, whatever it is.</param>
+    internal async Task CheckForUpdatesAsync(bool asked)
+    {
+        if (_updateBusy)
+        {
+            if (asked) ShowMessage("Soundbar is already checking for or installing an update.");
+            return;
+        }
+
+        _updateBusy = true;
+        UpdateService.Release? release;
+
+        try
+        {
+            release = await UpdateService.CheckAsync();
+        }
+        catch (Exception ex)
+        {
+            _updateBusy = false;
+            Log.Info("Update", $"check failed: {ex.GetType().Name}: {ex.Message}");
+
+            // Offline or GitHub unreachable: try again sooner than usual.
+            ScheduleUpdateCheck(UpdateRetry);
+            if (asked) ShowMessage($"Couldn't check for updates.\n\n{ex.Message}", MessageBoxImage.Warning);
+            return;
+        }
+
+        _updateBusy = false;
+        ScheduleUpdateCheck(UpdateEvery);
+        _update = release;
+
+        string current = UpdateService.CurrentVersion.ToString(3);
+
+        if (release is null)
+        {
+            if (asked) ShowMessage($"Soundbar is up to date (version {current}).");
+            return;
+        }
+
+        Log.Info("Update", $"{release.Version} is available (this is {current})");
+
+        if (asked)
+        {
+            string what = UpdateService.CanInstall(release)
+                ? "Install it now? Soundbar restarts by itself."
+                : "Open the download page?";
+
+            if (MessageBox.Show($"Soundbar {release.Version} is available (you have {current}).\n\n{what}",
+                                "Soundbar", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                ApplyUpdate();
+        }
+        else if (_updateNotified != release.Version)
+        {
+            // Soundbar's tray icon has no balloons; its toast says so, and the tray menu offers it.
+            _updateNotified = release.Version;
+            _toast ??= new Toast();
+            _toast.Show("", false, $"Soundbar {release.Version} is available", "Right-click the tray icon to get it.");
+        }
+    }
+
+    /// <summary>
+    /// Installs the known update or, for a copy that cannot update itself, opens the release page.
+    /// The download is checked before anything is replaced; this copy then exits and the new
+    /// version takes over.
+    /// </summary>
+    private async void ApplyUpdate()
+    {
+        var release = _update;
+        if (release is null || _updateBusy) return;
+
+        if (!UpdateService.CanInstall(release))
+        {
+            Launch(release.Page);
+            return;
+        }
+
+        _updateBusy = true;
+        _toast ??= new Toast();
+        _toast.Show("", false, "Soundbar update", $"Downloading version {release.Version}…");
+
+        try
+        {
+            string exe = await UpdateService.PrepareAsync(release);
+            Log.Info("Update", $"{release.Version} is in place; restarting");
+
+            // The new exe waits for this copy to let go of the single-instance claim.
+            Process.Start(new ProcessStartInfo(exe, RestartedSwitch) { UseShellExecute = true });
+            Shutdown();
+        }
+        catch (Exception ex)
+        {
+            _updateBusy = false;
+            Log.Error("Installing an update", ex);
+            ShowMessage($"Soundbar couldn't install the update: {ex.Message}\n\nYou can download it from {UpdateService.ReleasePage}",
+                        MessageBoxImage.Warning);
+        }
+    }
+
+    private static void ShowMessage(string text, MessageBoxImage icon = MessageBoxImage.Information) =>
+        MessageBox.Show(text, "Soundbar", MessageBoxButton.OK, icon);
 }

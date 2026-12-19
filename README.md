@@ -27,6 +27,9 @@ The gear button in the flyout (or **Settings** in the tray menu) swaps the mixer
 - **Device rules** (off by default) – for a chosen playback device, such as headphones: while it is connected it can become the default device, and chosen apps are moved to it (also when they start later). When it is unplugged the moved apps follow the default again and the device that was the default before it comes back. A device already connected when Soundbar starts moves its apps but does not take over as the default.
 - **Auto-ducking** (off by default) – while a call app makes sound, other apps drop to a set share of their own volume (or go silent), then come back about a second and a half after it goes quiet. Known call apps (Discord, Teams, Zoom, Slack, Skype, Webex, Mumble, TeamSpeak, Signal, Telegram, WhatsApp) trigger it unless turned off, and more apps can be added. With no **Apps to lower** chosen, every other app is lowered. The drop is applied through each app's channel levels, so the sliders, the Windows mixer and locked volumes do not move.
 
+- **Check for updates** (on by default) – looks for a new release on GitHub 30 seconds after start and then once a day. The portable `Soundbar.exe` downloads the new exe, checks it against the SHA-256 checksum GitHub publishes for it, swaps it in and restarts; a build from source opens the release page instead. **Check for updates** in the tray menu or at the bottom of settings checks now.
+- **Report a bug** (tray menu, or the bottom of settings) – sends an optional note and email with a log to nvnx.dev: Soundbar and Windows versions, displays, a few settings and the end of `trace.log` and `error.log`. Your user, profile folder and PC names are taken out first, and nothing is sent until you press Send.
+
 Settings are stored in `%AppData%\Soundbar\settings.json`; unexpected errors are logged to `error.log` next to it.
 
 ## Build
@@ -37,4 +40,4 @@ Requires the .NET 8 SDK on Windows 10/11.
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-Run `publish\Soundbar.exe`. On first start it pins its icon to the taskbar (instead of the `^` overflow) and asks once whether to start with Windows.
+Run `publish\Soundbar.exe`. Releases are built by pushing a `vX.Y.Z` tag that matches `<Version>` in `Soundbar.csproj` (see `.github/workflows/release.yml`). On first start it pins its icon to the taskbar (instead of the `^` overflow) and asks once whether to start with Windows.
