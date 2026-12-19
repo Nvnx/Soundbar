@@ -10,6 +10,8 @@ internal sealed class FlyoutViewModel : ObservableObject
 {
     /// <summary>How long an app stays in the active list after its last sound.</summary>
     private const long ActiveWindowMs = 2 * 60 * 1000;
+    // Rows of one app playing on two devices at once are heard within this of each other, so both stay.
+    private const long MovedGraceMs = 3 * 1000;
 
     private readonly AudioService _playback, _recording;
     private readonly AppSettings _settings;
@@ -155,6 +157,12 @@ internal sealed class FlyoutViewModel : ObservableObject
         // Apps on a hidden device stay out too (the default device is never hidden from view).
         var wanted = AllApps().Where(a => !a.IsHidden && now - a.LastHeard < ActiveWindowMs
                                           && (a.Device.IsDefault || !DeviceLayout.IsHidden(a.Device.Id))).ToHashSet();
+        // An app moved to another device often keeps its old, now quiet session: once the same app
+        // has been heard on a different device since, drop the old row instead of waiting out the window.
+        var moved = wanted.Where(a => wanted.Any(b => b.Device != a.Device
+                                                     && string.Equals(b.Key, a.Key, StringComparison.OrdinalIgnoreCase)
+                                                     && b.LastHeard - a.LastHeard > MovedGraceMs)).ToList();
+        wanted.ExceptWith(moved);
         bool changed = false;
         for (int i = ActiveApps.Count - 1; i >= 0; i--)
         {

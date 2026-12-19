@@ -109,7 +109,16 @@
                     <TextBlock x:Name="AppName" FontSize="11.5" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource Brush.TextSecondary}"><Run
                             Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding LockGlyph, Mode=OneWay}"
-                            FontFamily="{StaticResource IconFont}" FontSize="10" /></TextBlock>
+                            FontSize="10"><Run.Style>
+                                <!-- Icon font only while locked: WPF draws boxes for an empty run in it -->
+                                <Style TargetType="Run">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                                            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Run.Style></Run></TextBlock>
                 </DockPanel>
                 <ui:VolumeSlider Grid.Column="1" Value="{Binding Volume, Mode=TwoWay}" Peak="{Binding Peak}"
                                  IsMuted="{Binding IsMuted}" VerticalAlignment="Bottom" />
