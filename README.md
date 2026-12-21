@@ -1,6 +1,17 @@
-# Soundbar
+<p align="center">
+  <img src="Assets/icon.png" width="88" alt="Soundbar">
+</p>
 
-A per-app volume mixer that lives in the Windows system tray, in the spirit of EarTrumpet.
+<h1 align="center">Soundbar</h1>
+
+<p align="center">
+  A per-app volume mixer that lives in the Windows system tray, in the spirit of EarTrumpet.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-111111?style=flat-square" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/.NET-8-111111?style=flat-square" alt=".NET 8">
+</p>
 
 ## Installing
 
