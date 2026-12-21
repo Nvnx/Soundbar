@@ -212,7 +212,8 @@ internal static class BugReportService
     }
 
     private static string BuildKind() =>
-        UpdateService.CanUpdateItself ? "portable exe"
+        UpdateService.Kind == UpdateService.CopyKind.Installed ? "installed exe"
+        : UpdateService.Kind == UpdateService.CopyKind.Portable ? "portable exe"
         : AppContext.BaseDirectory.Contains(@"\bin\Debug\", StringComparison.OrdinalIgnoreCase) ? "debug build"
         : "folder build";
 

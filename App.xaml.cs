@@ -55,6 +55,8 @@ public partial class App : Application
             return;
         }
 
+        ListenForExitRequest();
+
         DispatcherUnhandledException += (_, args) =>
         {
             Log.Error("Unhandled", args.Exception);
@@ -144,6 +146,8 @@ public partial class App : Application
             Native.UnregisterHotKey(_tray.Handle, MicHotkeyId);
             UnregisterAppHotkeys();
             UnregisterProfileHotkeys();
+            _exitRequestWait?.Unregister(null);
+            _exitRequest?.Dispose();
             _ducking?.Dispose();
             _tray.Dispose();
             _audio.Dispose();
@@ -153,6 +157,33 @@ public partial class App : Application
             _mutex.Dispose();
         }
         base.OnExit(e);
+    }
+
+    /// <summary>
+    /// Signalled by the setup (and the uninstaller) to close Soundbar the way its tray Exit does,
+    /// instead of killing it, so its tray icon and the cover over the Windows volume icon go away.
+    /// </summary>
+    private const string ExitEventName = @"Local\Soundbar.Exit";
+
+    private EventWaitHandle? _exitRequest;
+    private RegisteredWaitHandle? _exitRequestWait;
+
+    private void ListenForExitRequest()
+    {
+        try
+        {
+            _exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
+            _exitRequestWait = ThreadPool.RegisterWaitForSingleObject(_exitRequest, (_, _) =>
+                Dispatcher.InvokeAsync(() =>
+                {
+                    Log.Info("Exit", "Asked to exit by the setup");
+                    Shutdown();
+                }), null, Timeout.Infinite, executeOnlyOnce: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Listening for the setup's exit request", ex);
+        }
     }
 
     /// <summary>Registers the open-flyout shortcut from settings. Returns false if it is taken.</summary>
@@ -576,11 +607,12 @@ public partial class App : Application
 
         try
         {
-            string exe = await UpdateService.PrepareAsync(release);
-            Log.Info("Update", $"{release.Version} is in place; restarting");
+            var handover = await UpdateService.PrepareAsync(release);
+            Log.Info("Update", $"{release.Version} is ready; handing over to {System.IO.Path.GetFileName(handover.Program)}");
 
-            // The new exe waits for this copy to let go of the single-instance claim.
-            Process.Start(new ProcessStartInfo(exe, RestartedSwitch) { UseShellExecute = true });
+            // A new portable exe waits for this copy to let go of the single-instance claim; the
+            // setup asks this copy to exit, installs, and starts the new version itself.
+            Process.Start(new ProcessStartInfo(handover.Program, handover.Arguments) { UseShellExecute = true });
             Shutdown();
         }
         catch (Exception ex)

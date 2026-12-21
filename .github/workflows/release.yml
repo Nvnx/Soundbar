@@ -1,9 +1,10 @@
 # Builds and publishes a release, and runs for nothing else. Pushing a tag vX.Y.Z is the only way
 # in: no branch push, pull request or manual run starts it, so nothing unfinished is ever built
-# into a download. A release only appears once every check below has passed and the exe is
+# into a download. A release only appears once every check below has passed and both files are
 # uploaded; until then it is a draft, which the in-app updater never looks at.
 #
-# The updater (Shell/UpdateService.cs) looks for an asset named Soundbar.exe and checks it against
+# The updater (Shell/UpdateService.cs) looks for Soundbar-Setup.exe (installed copies) or Soundbar.exe
+# (portable) and checks it against
 # the SHA-256 digest GitHub publishes for every release asset.
 name: Release
 
@@ -54,20 +55,25 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Build the download
+      - name: Install Inno Setup
         run: |
-          dotnet publish Soundbar.csproj -c Release -r win-x64 --self-contained false `
-              -p:PublishSingleFile=true -o dist
-          if ($LASTEXITCODE -ne 0) { throw "Build failed." }
-          if (-not (Test-Path dist/Soundbar.exe)) { throw "dist/Soundbar.exe was not built." }
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Could not install Inno Setup." }
+
+      - name: Build the downloads
+        run: |
+          ./build.ps1
+          foreach ($file in "dist/Soundbar.exe", "dist/Soundbar-Setup.exe") {
+            if (-not (Test-Path $file)) { throw "$file was not built." }
+          }
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          # A draft first, with the exe on it; published only once it is up.
-          gh release create $env:TAG dist/Soundbar.exe `
+          # A draft first, with both files on it; published only once both are up.
+          gh release create $env:TAG dist/Soundbar.exe dist/Soundbar-Setup.exe `
               --draft --verify-tag --title "Soundbar $($env:TAG.TrimStart('v'))" --generate-notes
           if ($LASTEXITCODE -ne 0) { throw "Could not create the release." }
 

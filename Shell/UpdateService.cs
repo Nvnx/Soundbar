@@ -11,10 +11,11 @@ namespace Soundbar.Shell;
 /// New versions come from the project's GitHub releases, the way BotBar, NewStart and Monifocus
 /// get theirs.
 /// <para>
-/// The published single-file exe (<c>Soundbar.exe</c>) downloads the new <c>Soundbar.exe</c> and
-/// swaps it in over itself. The file must come from this repository's own release downloads, be a
-/// Windows program, and match the SHA-256 checksum GitHub publishes for it. A build run from
-/// source cannot update itself and is sent to the release page instead.
+/// A copy installed by <c>Soundbar-Setup.exe</c> downloads the new setup and runs it silently; the
+/// setup closes Soundbar, installs and starts the new version. The portable <c>Soundbar.exe</c>
+/// downloads the new exe and swaps it in over itself. Either file must come from this repository's
+/// own release downloads, be a Windows program, and match the SHA-256 checksum GitHub publishes
+/// for it. A build run from source cannot update itself and is sent to the release page instead.
 /// </para>
 /// <para>
 /// <c>SOUNDBAR_RELEASE_API</c> points the check at another address, for testing with a fake
@@ -35,6 +36,12 @@ internal static class UpdateService
             : $"https://api.github.com/repos/{Repository}/releases/latest";
 
     public const string PortableAsset = "Soundbar.exe";
+    public const string SetupAsset    = "Soundbar-Setup.exe";
+
+    /// <summary>The setup's switches for an update: no pages, no questions, no restart.</summary>
+    public const string SetupArguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+
+    private const string TempPrefix = "Soundbar-update-";
 
     private const long MaxDownloadBytes = 300L * 1024 * 1024;
 
@@ -55,8 +62,35 @@ internal static class UpdateService
     public static bool IsSingleFile => string.IsNullOrEmpty(typeof(App).Assembly.Location);
 #pragma warning restore IL3000
 
-    /// <summary>Only the published single file replaces itself; anything else is a build from source.</summary>
-    public static bool CanUpdateItself => IsSingleFile && !string.IsNullOrEmpty(Environment.ProcessPath);
+    public enum CopyKind { Installed, Portable, Source }
+
+    /// <summary>
+    /// How this copy came to be here: put in place by the setup, the portable exe, or a build from
+    /// source. Only the published single file is a release.
+    /// </summary>
+    public static CopyKind Kind
+    {
+        get
+        {
+            if (!IsSingleFile || string.IsNullOrEmpty(Environment.ProcessPath)) return CopyKind.Source;
+
+            // The setup leaves its uninstaller beside the exe it installed.
+            return File.Exists(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "unins000.exe"))
+                ? CopyKind.Installed
+                : CopyKind.Portable;
+        }
+    }
+
+    /// <summary>Whether this copy is a release that can update itself.</summary>
+    public static bool CanUpdateItself => Kind != CopyKind.Source;
+
+    /// <summary>The release download this copy updates from.</summary>
+    internal static string? AssetFor(CopyKind kind) => kind switch
+    {
+        CopyKind.Installed => SetupAsset,
+        CopyKind.Portable  => PortableAsset,
+        _                  => null,
+    };
 
     /// <summary>Whether this copy can install <paramref name="release"/> by itself.</summary>
     public static bool CanInstall(Release release) =>
@@ -77,16 +111,16 @@ internal static class UpdateService
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
 
-        return ReadRelease(await response.Content.ReadAsStringAsync().ConfigureAwait(false), CurrentVersion, CanUpdateItself);
+        return ReadRelease(await response.Content.ReadAsStringAsync().ConfigureAwait(false), CurrentVersion, AssetFor(Kind));
     }
 
     /// <summary>
     /// The release GitHub describes in <paramref name="json"/> when it is newer than
-    /// <paramref name="current"/>, else null. The download is only filled in when
-    /// <paramref name="wantDownload"/> and the release has the exe with a SHA-256 digest, at this
-    /// repository's own download address.
+    /// <paramref name="current"/>, else null. The download is only filled in when the release has
+    /// <paramref name="wantedAsset"/> with a SHA-256 digest, at this repository's own download
+    /// address.
     /// </summary>
-    internal static Release? ReadRelease(string json, Version current, bool wantDownload)
+    internal static Release? ReadRelease(string json, Version current, string? wantedAsset)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -98,11 +132,11 @@ internal static class UpdateService
         if (!page.StartsWith($"https://github.com/{Repository}/releases/", StringComparison.Ordinal)) page = ReleasePage;
 
         string? url = null, sha = null;
-        if (wantDownload && root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        if (wantedAsset is not null && root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var asset in assets.EnumerateArray())
             {
-                if (Text(asset, "name") != PortableAsset) continue;
+                if (Text(asset, "name") != wantedAsset) continue;
 
                 string link   = Text(asset, "browser_download_url");
                 var    digest = Regex.Match(Text(asset, "digest"), "^sha256:([0-9a-fA-F]{64})$");
@@ -135,16 +169,37 @@ internal static class UpdateService
 
     // --- Installing ---
 
+    /// <summary>What to start once this copy has exited, to finish an update.</summary>
+    public sealed record Handover(string Program, string Arguments);
+
     /// <summary>
-    /// Downloads and checks the update, then swaps it in over this exe (a running exe can be
-    /// renamed, not overwritten). Returns the exe to start once this copy has exited. Throws with
-    /// a message fit to show.
+    /// Downloads and checks the update, and puts it in place as far as this copy can while it is
+    /// still running: the portable exe is swapped in now (a running exe can be renamed, not
+    /// overwritten); the setup is left ready to run. Throws with a message fit to show.
     /// </summary>
-    public static async Task<string> PrepareAsync(Release release)
+    public static async Task<Handover> PrepareAsync(Release release)
     {
         if (!CanInstall(release)) throw new InvalidOperationException("This copy of Soundbar can't update itself.");
 
         string exe = Environment.ProcessPath!;
+
+        if (Kind == CopyKind.Installed)
+        {
+            string folder = Path.Combine(Path.GetTempPath(), TempPrefix + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(folder);
+            string setup = Path.Combine(folder, SetupAsset);
+            try
+            {
+                await DownloadVerifiedAsync(release.DownloadUrl!, release.Sha256!, setup).ConfigureAwait(false);
+            }
+            catch
+            {
+                TryDeleteFolder(folder);
+                throw;
+            }
+
+            return new Handover(setup, SetupArguments);
+        }
         string download = exe + ".download", old = exe + ".old";
         try
         {
@@ -167,7 +222,7 @@ internal static class UpdateService
             TryDelete(download);       // already gone after a successful swap
         }
 
-        return exe;
+        return new Handover(exe, App.RestartedSwitch);
     }
 
     private static async Task DownloadVerifiedAsync(string url, string sha256, string destination)
@@ -244,6 +299,16 @@ internal static class UpdateService
                     catch { left = true; }
                 }
 
+                // Setups from earlier updates, once they have finished running.
+                try
+                {
+                    foreach (var folder in Directory.EnumerateDirectories(Path.GetTempPath(), TempPrefix + "*"))
+                    {
+                        if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddMinutes(-5)) TryDeleteFolder(folder);
+                    }
+                }
+                catch { }
+
                 if (!left) return;
                 await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
             }
@@ -253,5 +318,10 @@ internal static class UpdateService
     private static void TryDelete(string path)
     {
         try { File.Delete(path); } catch { }
+    }
+
+    private static void TryDeleteFolder(string path)
+    {
+        try { Directory.Delete(path, recursive: true); } catch { }
     }
 }
