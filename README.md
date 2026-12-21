@@ -50,7 +50,7 @@ The gear button in the flyout (or **Settings** in the tray menu) swaps the mixer
 - **Auto-ducking** (off by default) – while a call app makes sound, other apps drop to a set share of their own volume (or go silent), then come back about a second and a half after it goes quiet. Known call apps (Discord, Teams, Zoom, Slack, Skype, Webex, Mumble, TeamSpeak, Signal, Telegram, WhatsApp) trigger it unless turned off, and more apps can be added. With no **Apps to lower** chosen, every other app is lowered. The drop is applied through each app's channel levels, so the sliders, the Windows mixer and locked volumes do not move.
 
 - **Check for updates** (on by default) – looks for a new release on GitHub 30 seconds after start and then once a day. A copy installed with `Soundbar-Setup.exe` downloads the new setup and runs it silently; the portable `Soundbar.exe` downloads the new exe, swaps it in and restarts. Either download is checked against the SHA-256 checksum GitHub publishes for it, and a build from source opens the release page instead. **Check for updates** in the tray menu or at the bottom of settings checks now.
-- **Report a bug** (tray menu, or the bottom of settings) – sends an optional note and email with a log to nvnx.dev: Soundbar and Windows versions, displays, a few settings and the end of `trace.log` and `error.log`. Your user, profile folder and PC names are taken out first, and nothing is sent until you press Send.
+- **Report a bug** (tray menu, or the bottom of settings) – sends an optional note and email with a log: Soundbar and Windows versions, displays, a few settings and the end of `trace.log` and `error.log`. Your user, profile folder and PC names are taken out first, and nothing is sent until you press Send.
 
 Settings are stored in `%AppData%\Soundbar\settings.json`; unexpected errors are logged to `error.log` next to it.
 
@@ -62,4 +62,4 @@ Requires the .NET 8 SDK on Windows 10/11.
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-Run `publish\Soundbar.exe`. `.\build.ps1` builds the two release downloads into `dist\` (the self-contained `Soundbar.exe` and `Soundbar-Setup.exe`, which needs Inno Setup 6: `winget install JRSoftware.InnoSetup`). Releases are built by pushing a `vX.Y.Z` tag that matches `<Version>` in `Soundbar.csproj` (see `.github/workflows/release.yml`). On first start it pins its icon to the taskbar (instead of the `^` overflow) and asks once whether to start with Windows.
+Run `publish\Soundbar.exe`. `.\build.ps1` builds the two downloads into `dist\` (the self-contained `Soundbar.exe` and `Soundbar-Setup.exe`, which needs Inno Setup 6: `winget install JRSoftware.InnoSetup`). On first start it pins its icon to the taskbar (instead of the `^` overflow) and asks once whether to start with Windows.
