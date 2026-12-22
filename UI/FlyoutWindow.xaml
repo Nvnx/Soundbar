@@ -77,8 +77,12 @@
 
         <!-- One app: icon (click to mute), name above its volume slider, level -->
         <DataTemplate x:Key="AppTemplate">
-            <Grid x:Name="Row" Height="50" Margin="6,0,12,0" Background="Transparent"
+            <Grid x:Name="Row" Margin="6,0,12,0" Background="Transparent"
                   MouseRightButtonUp="OnAppRightClick" MouseWheel="OnAppWheel">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="50" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="46" />
                     <ColumnDefinition Width="*" />
@@ -100,12 +104,8 @@
                         </Border>
                     </Grid>
                 </Button>
-                <!-- Name (plus a lock while the volume is locked), and in the active list the device
-                     for apps that are not on the default one -->
+                <!-- Name, plus a lock while the volume is locked -->
                 <DockPanel Grid.Column="1" Margin="9,6,0,0" VerticalAlignment="Top" IsHitTestVisible="False">
-                    <TextBlock x:Name="DeviceTag" DockPanel.Dock="Right" Text="{Binding Device.Name}" FontSize="11"
-                               MaxWidth="130" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"
-                               Visibility="Collapsed" Foreground="{DynamicResource Brush.TextTertiary}" />
                     <TextBlock x:Name="AppName" FontSize="11.5" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource Brush.TextSecondary}"><Run
                             Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding LockGlyph, Mode=OneWay}"
@@ -125,13 +125,18 @@
                 <TextBlock x:Name="Level" Grid.Column="2" Text="{Binding Volume}" HorizontalAlignment="Right"
                            VerticalAlignment="Bottom" Margin="0,0,0,8"
                            Foreground="{DynamicResource Brush.TextSecondary}" />
+                <!-- In the active list, the device an app plays on when that is not the default -->
+                <TextBlock x:Name="DeviceTag" Grid.Row="1" Grid.Column="1" Margin="9,-3,0,7"
+                           Text="{Binding OtherDeviceName}" FontSize="11" TextTrimming="CharacterEllipsis"
+                           Visibility="Collapsed" IsHitTestVisible="False"
+                           Foreground="{DynamicResource Brush.TextTertiary}" />
             </Grid>
             <DataTemplate.Triggers>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                    Value="Active" />
-                        <Condition Binding="{Binding Device.IsDefault}" Value="False" />
+                        <Condition Binding="{Binding PlaysElsewhere}" Value="True" />
                     </MultiDataTrigger.Conditions>
                     <Setter TargetName="DeviceTag" Property="Visibility" Value="Visible" />
                 </MultiDataTrigger>

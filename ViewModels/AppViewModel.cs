@@ -247,11 +247,37 @@ internal sealed class AppViewModel : ObservableObject
     public void ApplyPeak(float peak, bool decay = true) =>
         Peak = !decay || peak >= _peak ? peak : Math.Max(peak, _peak * 0.8);
 
+    /// <summary>Finds a playback device by id; set by the flyout, which knows the devices.</summary>
+    internal static Func<string, DeviceViewModel?>? FindDevice;
+
+    /// <summary>
+    /// The device to show under this app when it plays somewhere other than the default: the one
+    /// it was moved to, else the one it is on. Null when it plays on the default device.
+    /// </summary>
+    public string? OtherDeviceName
+    {
+        get
+        {
+            if (_device.IsInput) return null;
+            DeviceViewModel? on = PinnedDeviceId is { } pinned ? FindDevice?.Invoke(pinned) ?? _device : _device;
+            return on.IsDefault ? null : on.Name;
+        }
+    }
+
+    public bool PlaysElsewhere => OtherDeviceName != null;
+
+    public void RefreshRouting()
+    {
+        Raise(nameof(OtherDeviceName));
+        Raise(nameof(PlaysElsewhere));
+    }
+
     /// <summary>Moves every process behind this row to another device (null = follow the default).</summary>
     public void MoveTo(string? deviceId)
     {
         foreach (uint pid in _sessions.Select(s => s.ProcessId).Where(p => p != 0).Distinct())
             AppAudioRouting.SetDevice(pid, deviceId);
+        RefreshRouting();
     }
 
     public void Close()

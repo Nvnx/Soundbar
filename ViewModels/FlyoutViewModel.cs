@@ -32,6 +32,8 @@ internal sealed class FlyoutViewModel : ObservableObject
         _activityTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
         _activityTimer.Tick += (_, _) => CheckActivity();
         _activityTimer.Start();
+        AppViewModel.FindDevice = id =>
+            _playback.Devices.FirstOrDefault(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase));
         _playback.Changed += Rebuild;
         _recording.DefaultStateChanged += () =>
         {
@@ -173,6 +175,7 @@ internal sealed class FlyoutViewModel : ObservableObject
         // System sounds stays pinned to the top, like the Windows mixer.
         foreach (AppViewModel app in wanted.Where(a => !ActiveApps.Contains(a)).OrderBy(a => a.LastHeard).ToList())
         {
+            app.RefreshRouting();
             if (app.IsSystemSounds) ActiveApps.Insert(0, app);
             else ActiveApps.Add(app);
             changed = true;
@@ -215,6 +218,9 @@ internal sealed class FlyoutViewModel : ObservableObject
             wanted[i].IsFirst = i == 0;
             wanted[i].ShowDefaultBadge = wanted[i].IsDefault && wanted.Count > 1;
         }
+
+        // The default may have changed, and with it which apps play somewhere else.
+        foreach (AppViewModel app in AllApps()) app.RefreshRouting();
 
         Raise(nameof(IsExpanded));
         Raise(nameof(CanExpand));
