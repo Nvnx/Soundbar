@@ -1,5 +1,5 @@
 ; Soundbar-Setup.exe, built by build.ps1 with Inno Setup 6:
-;   ISCC.exe /DAppVersion=1.0.1 installer.iss
+;   ISCC.exe /DAppVersion=1.0.2 installer.iss
 ; It installs the single-file Soundbar.exe from dist\ for the current user only, so it never asks
 ; for admin rights. The app's own updater runs it with /VERYSILENT, and it starts Soundbar again
 ; when it is done.
