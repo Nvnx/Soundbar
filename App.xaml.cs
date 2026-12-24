@@ -93,6 +93,8 @@ public partial class App : Application
         _tray.AppearanceChanged += OnAppearanceChanged;
 
         _audio.DefaultStateChanged += UpdateTray;
+        _audio.Changed += UpdateSavedDeviceNames;
+        _inputs.Changed += UpdateSavedDeviceNames;
         UpdateTray();
         ApplyHotkey();
         ApplyMicHotkey();
@@ -397,7 +399,30 @@ public partial class App : Application
             : $"{device.Name}: {device.Volume}%";
         bool windowsStyle = _settings.UseWindowsIcon;
         _tray.Update(device?.Volume ?? 0, device?.IsMuted ?? true, tip, ThemeService.SystemLight, windowsStyle);
-        _cover?.Update(device?.Volume ?? 0, device?.IsMuted ?? true, tip, device?.Name, windowsStyle);
+        _cover?.Update(device?.Volume ?? 0, device?.IsMuted ?? true, tip, device?.FullName, windowsStyle);
+    }
+
+    /// <summary>Profiles and device rules keep a device's name for when it is unplugged: follow renames.</summary>
+    private void UpdateSavedDeviceNames()
+    {
+        Dictionary<string, string> names = _audio.Devices.Concat(_inputs.Devices)
+            .ToDictionary(d => d.Id, d => d.Name, StringComparer.OrdinalIgnoreCase);
+        bool changed = false;
+        string? Current(string? id, string? saved)
+        {
+            if (id == null || !names.TryGetValue(id, out string? name) || name == saved) return saved;
+            changed = true;
+            return name;
+        }
+
+        foreach (AudioProfile profile in _settings.Profiles)
+        {
+            profile.OutputName = Current(profile.OutputId, profile.OutputName);
+            profile.InputName = Current(profile.InputId, profile.InputName);
+        }
+        foreach (DeviceRule rule in _settings.DeviceRules)
+            rule.DeviceName = Current(rule.DeviceId, rule.DeviceName) ?? "";
+        if (changed) _settings.Save();
     }
 
     /// <summary>Redraws the tray icon and cover after the icon-style setting changed.</summary>

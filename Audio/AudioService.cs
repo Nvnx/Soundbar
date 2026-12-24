@@ -72,13 +72,14 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         }
         catch { }
 
-        var snapshot = new List<(DeviceViewModel Device, string Name)>();
+        var snapshot = new List<(DeviceViewModel Device, DeviceName Name)>();
+        Dictionary<string, string> standardNames = DeviceName.LoadStandardNames();
         foreach (MMDevice device in active)
         {
             try
             {
                 string id = device.ID;
-                string name = DeviceViewModel.ReadName(device);
+                DeviceName name = DeviceName.Read(device, standardNames);
                 if (_byId.TryGetValue(id, out DeviceViewModel? existing))
                 {
                     device.Dispose();
@@ -100,10 +101,16 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         foreach (string goneId in _byId.Keys.Except(snapshot.Select(s => s.Device.Id)).ToList())
             _byId.Remove(goneId);
 
-        _ui.BeginInvoke(() => Apply(snapshot, defaultId));
+        // Two devices given the same name: only the full names tell them apart.
+        var shared = snapshot.GroupBy(s => s.Name.Short, StringComparer.CurrentCultureIgnoreCase)
+            .Where(g => g.Count() > 1).SelectMany(g => g).Select(s => s.Device).ToHashSet();
+        List<(DeviceViewModel Device, DeviceName Name)> named = snapshot
+            .Select(s => shared.Contains(s.Device) ? (s.Device, s.Name with { Short = s.Name.Full }) : s).ToList();
+
+        _ui.BeginInvoke(() => Apply(named, defaultId));
     }
 
-    private void Apply(List<(DeviceViewModel Device, string Name)> snapshot, string? defaultId)
+    private void Apply(List<(DeviceViewModel Device, DeviceName Name)> snapshot, string? defaultId)
     {
         var current = snapshot.Select(s => s.Device).ToHashSet();
         for (int i = Devices.Count - 1; i >= 0; i--)
@@ -114,9 +121,10 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
             gone.Dispose();
         }
 
-        foreach ((DeviceViewModel device, string name) in snapshot)
+        foreach ((DeviceViewModel device, DeviceName name) in snapshot)
         {
-            device.Name = name;
+            device.FullName = name.Full; // first: setting Name is what others react to
+            device.Name = name.Short;
             if (!Devices.Contains(device)) Devices.Add(device);
         }
 
