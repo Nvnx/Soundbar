@@ -13,7 +13,7 @@ internal static class ShortcutText
 
     /// <summary>
     /// An app's shortcuts on one line, or null when it has none. Volume down and up are usually
-    /// a pair on the same modifiers, so those are written once: "Alt + Volume up / down".
+    /// a pair on the same modifiers, so those are written once: "Alt + Vol up / down".
     /// </summary>
     public static string? Describe(AppPref? pref)
     {
@@ -24,7 +24,7 @@ internal static class ShortcutText
             bool volumeKeys = KeyInterop.KeyFromVirtualKey(pref.UpKey) == Key.VolumeUp
                               && KeyInterop.KeyFromVirtualKey(pref.DownKey) == Key.VolumeDown;
             parts.Add(Modifiers(pref.UpModifiers)
-                      + (volumeKeys ? "Volume up / down" : $"{KeyName(pref.UpKey)} / {KeyName(pref.DownKey)}"));
+                      + (volumeKeys ? "Vol up / down" : $"{KeyName(pref.UpKey)} / {KeyName(pref.DownKey)}"));
         }
         else
         {
@@ -32,7 +32,8 @@ internal static class ShortcutText
             if (pref.DownKey != 0) parts.Add("Down: " + Describe(pref.DownModifiers, pref.DownKey));
         }
         if (pref.MuteKey != 0) parts.Add("Mute: " + Describe(pref.MuteModifiers, pref.MuteKey));
-        return string.Join(" · ", parts);
+        // Kept short: it shares a line with the device name in the mixer.
+        return string.Join(" · ", parts).Replace("Volume ", "Vol ");
     }
 
     private static string Modifiers(int modifiers)

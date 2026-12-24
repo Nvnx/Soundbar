@@ -13,6 +13,24 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
+        <!-- One entry in the settings menu: name, what is on its page, On / Off for features -->
+        <DataTemplate x:Key="SettingsMenuRow">
+            <Button Style="{StaticResource RowButton}" Margin="6,0,6,0" Click="OnSettingsMenuClick"
+                    AutomationProperties.Name="{Binding Title}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource IconFont}" FontSize="11"
+                               Text="&#xE76C;" VerticalAlignment="Center" Margin="10,0,0,0"
+                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                    <TextBlock DockPanel.Dock="Right" FontSize="12" Text="{Binding State}" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" />
+                        <TextBlock Style="{StaticResource Description}" Text="{Binding Summary}" />
+                    </StackPanel>
+                </DockPanel>
+            </Button>
+        </DataTemplate>
+
         <!-- One device on the settings page: name, move up / down, hide / show -->
         <DataTemplate x:Key="DeviceLayoutRow">
             <DockPanel Margin="16,0,6,0">
@@ -125,16 +143,18 @@
                 <TextBlock x:Name="Level" Grid.Column="2" Text="{Binding Volume}" HorizontalAlignment="Right"
                            VerticalAlignment="Bottom" Margin="0,0,0,8"
                            Foreground="{DynamicResource Brush.TextSecondary}" />
-                <StackPanel x:Name="Tags" Grid.Row="1" Grid.Column="1" Margin="9,-3,0,7" Visibility="Collapsed"
-                            IsHitTestVisible="False">
-                    <!-- In the active list, the device an app plays on when that is not the default -->
+                <!-- One line: the device (active list only, when it is not the default), then the app's
+                     shortcuts. Short of room, the device name is what gets cut off. -->
+                <DockPanel x:Name="Tags" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="9,-3,0,7"
+                           HorizontalAlignment="Left" Visibility="Collapsed" IsHitTestVisible="False">
+                    <TextBlock x:Name="ShortcutTag" DockPanel.Dock="Right" Text="{Binding Shortcuts}" FontSize="11"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextTertiary}" />
+                    <TextBlock x:Name="TagDot" DockPanel.Dock="Right" Text="·" FontSize="11" Margin="5,0,5,0"
+                               Visibility="Collapsed" Foreground="{DynamicResource Brush.TextTertiary}" />
                     <TextBlock x:Name="DeviceTag" Text="{Binding OtherDeviceName}" FontSize="11"
                                TextTrimming="CharacterEllipsis" Visibility="Collapsed"
                                Foreground="{DynamicResource Brush.TextTertiary}" />
-                    <TextBlock x:Name="ShortcutTag" Text="{Binding Shortcuts}" FontSize="11"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource Brush.TextTertiary}" />
-                </StackPanel>
+                </DockPanel>
             </Grid>
             <DataTemplate.Triggers>
                 <MultiDataTrigger>
@@ -145,6 +165,17 @@
                     </MultiDataTrigger.Conditions>
                     <Setter TargetName="Tags" Property="Visibility" Value="Visible" />
                     <Setter TargetName="DeviceTag" Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                   Value="Active" />
+                        <Condition Binding="{Binding PlaysElsewhere}" Value="True" />
+                        <Condition Binding="{Binding HasShortcuts}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="TagDot" Property="Visibility" Value="Visible" />
+                    <!-- Keeps the start of the device name; only a very long set of shortcuts wraps -->
+                    <Setter TargetName="ShortcutTag" Property="MaxWidth" Value="230" />
                 </MultiDataTrigger>
                 <DataTrigger Binding="{Binding HasShortcuts}" Value="True">
                     <Setter TargetName="Tags" Property="Visibility" Value="Visible" />
@@ -226,8 +257,7 @@
         <Grid x:Name="Body">
         <AdornerDecorator>
         <Grid>
-          <!-- Settings page, swapped in place of the mixer by the gear button -->
-          <!-- Wheel-scrolls (no bar) when the device lists make it taller than the screen -->
+          <!-- Settings menu, swapped in place of the mixer by the gear button. Each entry opens a page. -->
           <ScrollViewer x:Name="SettingsView" Visibility="Collapsed"
                         VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <StackPanel Margin="0,0,0,12">
@@ -239,228 +269,279 @@
                            Margin="6,0,0,1" />
             </DockPanel>
 
-            <TextBlock Style="{StaticResource SectionCaption}" Text="General" Margin="16,6,16,3" />
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="StartupToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnStartupClick" />
-                <TextBlock Text="Start with Windows" VerticalAlignment="Center" />
-            </DockPanel>
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="UpdatesToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnUpdatesClick" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Check for updates" />
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="Looks for a new version on GitHub once a day." />
-                </StackPanel>
-            </DockPanel>
-
-            <DockPanel Margin="16,9,16,9">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="HotkeyButton" Style="{StaticResource StandardButton}" MinWidth="112"
-                            Click="OnHotkeyClick" PreviewKeyDown="OnHotkeyKeyDown"
-                            LostKeyboardFocus="OnHotkeyLostFocus" />
-                    <Button x:Name="HotkeyClearButton" Style="{StaticResource IconButton}" Width="28" Height="32"
-                            FontSize="11" Margin="2,0,-6,0" Content="&#xE711;" ToolTip="Clear shortcut"
-                            Click="OnHotkeyClearClick" />
-                </StackPanel>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Shortcut to open" />
-                    <TextBlock x:Name="HotkeyHint" Style="{StaticResource Description}"
-                               Text="Click, then press the keys." />
-                </StackPanel>
-            </DockPanel>
-
-            <DockPanel Margin="16,9,16,9">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="MicHotkeyButton" Style="{StaticResource StandardButton}" MinWidth="112"
-                            Click="OnHotkeyClick" PreviewKeyDown="OnHotkeyKeyDown"
-                            LostKeyboardFocus="OnHotkeyLostFocus" />
-                    <Button x:Name="MicHotkeyClearButton" Style="{StaticResource IconButton}" Width="28" Height="32"
-                            FontSize="11" Margin="2,0,-6,0" Content="&#xE711;" ToolTip="Clear shortcut"
-                            Click="OnHotkeyClearClick" />
-                </StackPanel>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Shortcut to mute mic" />
-                    <TextBlock x:Name="MicHotkeyHint" Style="{StaticResource Description}"
-                               Text="Mutes the default microphone." />
-                </StackPanel>
-            </DockPanel>
-
-            <TextBlock Style="{StaticResource SectionCaption}" Text="Taskbar icon" />
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="ScrollToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnScrollClick" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Scroll on the tray icon" />
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="Mouse wheel changes the volume." />
-                </StackPanel>
-            </DockPanel>
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="MiddleClickToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnMiddleClickClick" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Middle-click the tray icon" />
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="Mutes or unmutes the default device." />
-                </StackPanel>
-            </DockPanel>
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="ReplaceIconToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnReplaceIconClick" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Replace the Windows volume icon" />
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="Shows Soundbar's icon in place of the built-in speaker." />
-                </StackPanel>
-            </DockPanel>
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="WindowsIconToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnWindowsIconClick" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Use the original Windows icon" />
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="Soundbar's icon looks like the built-in speaker." />
-                </StackPanel>
-            </DockPanel>
-
-            <TextBlock Style="{StaticResource SectionCaption}" Text="Audio profiles" />
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="ProfilesToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnProfilesToggleClick" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Audio profiles" />
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="Save default devices and app volumes as a set, like Gaming or Meeting. Switch from the tray menu or a shortcut." />
-                </StackPanel>
-            </DockPanel>
-            <StackPanel x:Name="ProfilesPanel">
-                <ItemsControl x:Name="ProfilesList" Focusable="False" ItemTemplate="{StaticResource FeatureRow}" />
-                <Button Style="{StaticResource TextButton}" HorizontalAlignment="Left" Margin="6,0,6,0"
-                        Content="Save current as a profile" Click="OnNewProfileClick" />
-            </StackPanel>
-
-            <TextBlock Style="{StaticResource SectionCaption}" Text="Device rules" />
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="RulesToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnRulesToggleClick" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Device rules" />
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="When a device such as headphones connects, make it the default or move apps to it. Switches back when it is unplugged." />
-                </StackPanel>
-            </DockPanel>
-            <StackPanel x:Name="RulesPanel">
-                <ItemsControl x:Name="RulesList" Focusable="False" ItemTemplate="{StaticResource FeatureRow}" />
-                <Button Style="{StaticResource TextButton}" HorizontalAlignment="Left" Margin="6,0,6,0"
-                        Content="Add a rule" Click="OnNewRuleClick" />
-            </StackPanel>
-
-            <TextBlock Style="{StaticResource SectionCaption}" Text="Auto-ducking" />
-
-            <DockPanel Margin="16,9,16,9">
-                <CheckBox x:Name="DuckingToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
-                          Click="OnDuckingToggleClick" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Lower music during calls" />
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="While Discord or a call app makes sound, other apps drop, then come back." />
-                </StackPanel>
-            </DockPanel>
-            <StackPanel x:Name="DuckingPanel">
-                <DockPanel Margin="16,9,16,9">
-                    <Button x:Name="DuckLevelButton" DockPanel.Dock="Right" Style="{StaticResource StandardButton}"
-                            MinWidth="76" Click="OnDuckLevelClick" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Lower to" />
-                        <TextBlock Style="{StaticResource Description}" Text="Share of each app's own volume." />
-                    </StackPanel>
-                </DockPanel>
-                <StackPanel Margin="16,9,16,9">
-                    <DockPanel>
-                        <TextBlock x:Name="DuckThresholdValue" DockPanel.Dock="Right" VerticalAlignment="Center" />
-                        <TextBlock Text="Trigger threshold" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <TextBlock Style="{StaticResource Description}"
-                               Text="How loud a call app has to be before ducking starts. Raise it if background noise from it lowers your music." />
-                    <ui:VolumeSlider x:Name="DuckThresholdSlider" Minimum="0" Maximum="100" Margin="-4,2,-4,0"
-                                     ValueChanged="OnDuckThresholdChanged" />
-                    <TextBlock x:Name="DuckTriggerNow" Style="{StaticResource Description}" />
-                </StackPanel>
-                <DockPanel Margin="16,0,6,0">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Edit"
-                            Click="OnDuckingAppsClick" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Apps" />
-                        <TextBlock x:Name="DuckingSummary" Style="{StaticResource Description}"
-                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                    </StackPanel>
-                </DockPanel>
-            </StackPanel>
-
-            <!-- Order and visibility of devices in the flyout and pickers -->
-            <TextBlock Style="{StaticResource SectionCaption}" Text="Output devices" />
-                <ItemsControl x:Name="OutputDevicesList" Focusable="False" Margin="0,2,0,0"
-                              ItemTemplate="{StaticResource DeviceLayoutRow}" />
-            <StackPanel x:Name="InputDevicesSection">
-                <TextBlock Style="{StaticResource SectionCaption}" Text="Input devices" />
-                    <ItemsControl x:Name="InputDevicesList" Focusable="False" Margin="0,2,0,0"
-                                  ItemTemplate="{StaticResource DeviceLayoutRow}" />
-            </StackPanel>
-
-            <!-- Only there while some app has shortcuts -->
-            <StackPanel x:Name="AppShortcutsSection">
-                <TextBlock Style="{StaticResource SectionCaption}" Text="App shortcuts" />
-                <ItemsControl x:Name="AppShortcutsList" Focusable="False" Margin="0,2,0,0">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <DockPanel Margin="16,0,6,0">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Edit"
-                                        Click="OnEditAppShortcutsClick" />
-                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-
-            <!-- Only there while something is hidden -->
-            <StackPanel x:Name="HiddenAppsSection">
-                <TextBlock Style="{StaticResource SectionCaption}" Text="Hidden apps" />
-                <ItemsControl x:Name="HiddenAppsList" Focusable="False" Margin="0,2,0,0">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <DockPanel Margin="16,0,6,0">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Show"
-                                        Click="OnShowHiddenAppClick" />
-                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
+            <ItemsControl x:Name="SettingsMenu" Focusable="False" ItemTemplate="{StaticResource SettingsMenuRow}" />
 
             <Border Height="1" Margin="16,8,16,6" Background="{DynamicResource Brush.Divider}" />
-            <WrapPanel Margin="6,0,6,0">
-                <Button Style="{StaticResource TextButton}" Content="Sound settings" Click="OnSoundSettingsClick" />
-                <Button Style="{StaticResource TextButton}" Content="Volume mixer" Click="OnVolumeMixerClick" />
-                <Button Style="{StaticResource TextButton}" Content="Control panel" Click="OnControlPanelClick" />
-                <Button Style="{StaticResource TextButton}" Content="Report a bug" Click="OnReportBugClick" />
-                <Button Style="{StaticResource TextButton}" Content="Check for updates" Click="OnCheckUpdatesClick" />
-            </WrapPanel>
+            <!-- One row, spread so the text lines up with both edges of the page -->
+            <Grid Margin="10,0,10,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Style="{StaticResource TextButton}" Padding="6,0" FontSize="11.5"
+                        Content="Sound settings" Click="OnSoundSettingsClick" />
+                <Button Grid.Column="2" Style="{StaticResource TextButton}" Padding="6,0" FontSize="11.5"
+                        Content="Mixer" ToolTip="Windows volume mixer" Click="OnVolumeMixerClick" />
+                <Button Grid.Column="4" Style="{StaticResource TextButton}" Padding="6,0" FontSize="11.5"
+                        Content="Legacy sound settings" Click="OnControlPanelClick" />
+                <Button Grid.Column="6" Style="{StaticResource TextButton}" Padding="6,0" FontSize="11.5"
+                        Content="Report a bug" Click="OnReportBugClick" />
+            </Grid>
             <TextBlock x:Name="VersionText" FontSize="11" Margin="16,6,16,0"
                        Foreground="{DynamicResource Brush.TextTertiary}" />
+          </StackPanel>
+          </ScrollViewer>
+
+          <!-- The page opened from the settings menu: one of the panels below at a time.
+               Wheel-scrolls (no bar) when its lists make it taller than the screen. -->
+          <ScrollViewer x:Name="SettingsPageView" Visibility="Collapsed"
+                        VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <StackPanel Margin="0,0,0,12">
+            <DockPanel Margin="6,6,12,4">
+                <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="32" Height="32"
+                        FontSize="12" Content="&#xE72B;" Click="OnSettingsPageBackClick" ToolTip="Back"
+                        ToolTipService.InitialShowDelay="600" />
+                <TextBlock x:Name="SettingsPageTitle" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Margin="6,0,0,1" />
+            </DockPanel>
+
+            <StackPanel x:Name="GeneralPage" Visibility="Collapsed">
+              <DockPanel Margin="16,9,16,9">
+                  <CheckBox x:Name="StartupToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnStartupClick" />
+                  <TextBlock Text="Start with Windows" VerticalAlignment="Center" />
+              </DockPanel>
+
+              <DockPanel Margin="16,9,16,9">
+                  <CheckBox x:Name="UpdatesToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnUpdatesClick" />
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Check for updates" />
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="Looks for a new version on GitHub once a day." />
+                  </StackPanel>
+              </DockPanel>
+              <Button Style="{StaticResource TextButton}" HorizontalAlignment="Left" Margin="6,0,6,0"
+                      Content="Check for updates now" Click="OnCheckUpdatesClick" />
+
+              <TextBlock Style="{StaticResource SectionCaption}" Text="Taskbar icon" />
+              <DockPanel Margin="16,9,16,9">
+                  <CheckBox x:Name="ScrollToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnScrollClick" />
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Scroll on the tray icon" />
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="Mouse wheel changes the volume." />
+                  </StackPanel>
+              </DockPanel>
+
+              <DockPanel Margin="16,9,16,9">
+                  <CheckBox x:Name="MiddleClickToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnMiddleClickClick" />
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Middle-click the tray icon" />
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="Mutes or unmutes the default device." />
+                  </StackPanel>
+              </DockPanel>
+
+              <DockPanel Margin="16,9,16,9">
+                  <CheckBox x:Name="ReplaceIconToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnReplaceIconClick" />
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Replace the Windows volume icon" />
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="Puts Soundbar's volume icon in its place. When off, the tray shows Soundbar's logo." />
+                  </StackPanel>
+              </DockPanel>
+
+              <!-- Only does something while the Windows icon is replaced -->
+              <DockPanel x:Name="WindowsIconRow" Margin="16,9,16,9">
+                  <CheckBox x:Name="WindowsIconToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnWindowsIconClick" />
+                  <StackPanel VerticalAlignment="Center">
+                      <StackPanel.Style>
+                          <Style TargetType="StackPanel">
+                              <Style.Triggers>
+                                  <Trigger Property="IsEnabled" Value="False">
+                                      <Setter Property="Opacity" Value="0.45" />
+                                  </Trigger>
+                              </Style.Triggers>
+                          </Style>
+                      </StackPanel.Style>
+                      <TextBlock Text="Use the original Windows icon" />
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="Soundbar's icon looks like the built-in speaker." />
+                  </StackPanel>
+              </DockPanel>
+
+              <!-- Features with a page of their own -->
+              <TextBlock Style="{StaticResource SectionCaption}" Text="Automatic" />
+              <ItemsControl x:Name="AutomaticMenu" Focusable="False" ItemTemplate="{StaticResource SettingsMenuRow}" />
+            </StackPanel>
+
+            <StackPanel x:Name="ShortcutsPage" Visibility="Collapsed">
+              <DockPanel Margin="16,9,16,9">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button x:Name="HotkeyButton" Style="{StaticResource StandardButton}" MinWidth="112"
+                              Click="OnHotkeyClick" PreviewKeyDown="OnHotkeyKeyDown"
+                              LostKeyboardFocus="OnHotkeyLostFocus" />
+                      <Button x:Name="HotkeyClearButton" Style="{StaticResource IconButton}" Width="28" Height="32"
+                              FontSize="11" Margin="2,0,-6,0" Content="&#xE711;" ToolTip="Clear shortcut"
+                              Click="OnHotkeyClearClick" />
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Open Soundbar" />
+                      <TextBlock x:Name="HotkeyHint" Style="{StaticResource Description}"
+                                 Text="Click, then press the keys." />
+                  </StackPanel>
+              </DockPanel>
+
+              <DockPanel Margin="16,9,16,9">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button x:Name="MicHotkeyButton" Style="{StaticResource StandardButton}" MinWidth="112"
+                              Click="OnHotkeyClick" PreviewKeyDown="OnHotkeyKeyDown"
+                              LostKeyboardFocus="OnHotkeyLostFocus" />
+                      <Button x:Name="MicHotkeyClearButton" Style="{StaticResource IconButton}" Width="28" Height="32"
+                              FontSize="11" Margin="2,0,-6,0" Content="&#xE711;" ToolTip="Clear shortcut"
+                              Click="OnHotkeyClearClick" />
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Mute microphone" />
+                      <TextBlock x:Name="MicHotkeyHint" Style="{StaticResource Description}"
+                                 Text="Mutes the default microphone." />
+                  </StackPanel>
+              </DockPanel>
+
+              <TextBlock Style="{StaticResource SectionCaption}" Text="Apps" />
+              <TextBlock x:Name="AppShortcutsHint" Style="{StaticResource Description}" Margin="16,2,16,6"
+                         Text="Change or mute one app's volume with a shortcut." />
+              <ItemsControl x:Name="AppShortcutsList" Focusable="False" Margin="0,2,0,0">
+                  <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                          <DockPanel Margin="16,4,6,4">
+                              <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Edit"
+                                      Click="OnEditAppShortcutsClick" />
+                              <StackPanel VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Style="{StaticResource Description}" Text="{Binding Detail}" />
+                              </StackPanel>
+                          </DockPanel>
+                      </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Style="{StaticResource TextButton}" HorizontalAlignment="Left" Margin="6,0,6,0"
+                      Content="Add an app shortcut" Click="OnAddAppShortcutsClick" />
+            </StackPanel>
+
+            <StackPanel x:Name="DevicesPage" Visibility="Collapsed">
+              <!-- Order and visibility of devices in the flyout and pickers -->
+              <TextBlock Style="{StaticResource SectionCaption}" Text="Output devices" />
+              <ItemsControl x:Name="OutputDevicesList" Focusable="False" Margin="0,2,0,0"
+                            ItemTemplate="{StaticResource DeviceLayoutRow}" />
+              <StackPanel x:Name="InputDevicesSection">
+                  <TextBlock Style="{StaticResource SectionCaption}" Text="Input devices" />
+                  <ItemsControl x:Name="InputDevicesList" Focusable="False" Margin="0,2,0,0"
+                                ItemTemplate="{StaticResource DeviceLayoutRow}" />
+              </StackPanel>
+
+              <TextBlock Style="{StaticResource SectionCaption}" Text="Hidden apps" />
+              <TextBlock x:Name="HiddenAppsHint" Style="{StaticResource Description}" Margin="16,2,16,6"
+                         Text="None. To hide an app, right-click it in the mixer." />
+              <ItemsControl x:Name="HiddenAppsList" Focusable="False" Margin="0,2,0,0">
+                  <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                          <DockPanel Margin="16,0,6,0">
+                              <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Show"
+                                      Click="OnShowHiddenAppClick" />
+                              <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                         TextTrimming="CharacterEllipsis" />
+                          </DockPanel>
+                      </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <StackPanel x:Name="ProfilesPage" Visibility="Collapsed">
+              <DockPanel Margin="16,9,16,9">
+                  <CheckBox x:Name="ProfilesToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnProfilesToggleClick" />
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Use audio profiles" />
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="Save default devices and app volumes as a set, like Gaming or Meeting. Switch from the tray menu or a shortcut." />
+                  </StackPanel>
+              </DockPanel>
+              <StackPanel x:Name="ProfilesPanel">
+                  <ItemsControl x:Name="ProfilesList" Focusable="False" ItemTemplate="{StaticResource FeatureRow}" />
+                  <Button Style="{StaticResource TextButton}" HorizontalAlignment="Left" Margin="6,0,6,0"
+                          Content="Save current as a profile" Click="OnNewProfileClick" />
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="RulesPage" Visibility="Collapsed">
+              <DockPanel Margin="16,9,16,9">
+                  <CheckBox x:Name="RulesToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnRulesToggleClick" />
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Use device rules" />
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="When a device such as headphones connects, make it the default or move apps to it. Switches back when it is unplugged." />
+                  </StackPanel>
+              </DockPanel>
+              <StackPanel x:Name="RulesPanel">
+                  <ItemsControl x:Name="RulesList" Focusable="False" ItemTemplate="{StaticResource FeatureRow}" />
+                  <Button Style="{StaticResource TextButton}" HorizontalAlignment="Left" Margin="6,0,6,0"
+                          Content="Add a rule" Click="OnNewRuleClick" />
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="DuckingPage" Visibility="Collapsed">
+              <DockPanel Margin="16,9,16,9">
+                  <CheckBox x:Name="DuckingToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}"
+                            Click="OnDuckingToggleClick" />
+                  <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Lower other apps" />
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="While Discord or a call app makes sound, other apps drop, then come back." />
+                  </StackPanel>
+              </DockPanel>
+              <StackPanel x:Name="DuckingPanel">
+                  <DockPanel Margin="16,9,16,9">
+                      <Button x:Name="DuckLevelButton" DockPanel.Dock="Right" Style="{StaticResource StandardButton}"
+                              MinWidth="76" Click="OnDuckLevelClick" />
+                      <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="Lower to" />
+                          <TextBlock Style="{StaticResource Description}" Text="Share of each app's own volume." />
+                      </StackPanel>
+                  </DockPanel>
+                  <StackPanel Margin="16,9,16,9">
+                      <DockPanel>
+                          <TextBlock x:Name="DuckThresholdValue" DockPanel.Dock="Right" VerticalAlignment="Center" />
+                          <TextBlock Text="Trigger threshold" VerticalAlignment="Center" />
+                      </DockPanel>
+                      <TextBlock Style="{StaticResource Description}"
+                                 Text="How loud a call app has to be before ducking starts. Raise it if background noise from it lowers your music." />
+                      <ui:VolumeSlider x:Name="DuckThresholdSlider" Minimum="0" Maximum="100" Margin="-4,2,-4,0"
+                                       ValueChanged="OnDuckThresholdChanged" />
+                      <TextBlock x:Name="DuckTriggerNow" Style="{StaticResource Description}" />
+                  </StackPanel>
+                  <DockPanel Margin="16,0,6,0">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Edit"
+                              Click="OnDuckingAppsClick" />
+                      <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="Apps" />
+                          <TextBlock x:Name="DuckingSummary" Style="{StaticResource Description}"
+                                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                      </StackPanel>
+                  </DockPanel>
+              </StackPanel>
+            </StackPanel>
           </StackPanel>
           </ScrollViewer>
 

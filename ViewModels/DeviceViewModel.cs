@@ -39,7 +39,7 @@ internal sealed class DeviceViewModel : ObservableObject, IDisposable
         _endpoint = endpoint;
         _meter = meter;
         Id = device.ID;
-        _name = ReadName(device);
+        _name = ""; // set with the device list, which knows whether another device has the same name
         _volume = ToPercent(endpoint.MasterVolumeLevelScalar);
         _muted = endpoint.Mute;
     }
@@ -60,6 +60,10 @@ internal sealed class DeviceViewModel : ObservableObject, IDisposable
     public string Id { get; }
     public ObservableCollection<AppViewModel> Apps { get; } = new();
 
+    /// <summary>Windows' own full name for it, as its volume icon's tooltip has it.</summary>
+    public string FullName { get; set; } = "";
+
+    /// <summary>The name to show (see <see cref="DeviceName"/>).</summary>
     public string Name
     {
         get => _name;
@@ -150,12 +154,6 @@ internal sealed class DeviceViewModel : ObservableObject, IDisposable
         set => Set(ref _showBadge, value);
     }
 
-    public static string ReadName(MMDevice device)
-    {
-        try { return device.FriendlyName; }
-        catch { return "Audio device"; }
-    }
-
     /// <summary>Re-enumerates sessions to pick up anything a notification missed.</summary>
     public void SyncSessions() => AudioThread.Post(SyncSessionsCore);
 
@@ -212,7 +210,7 @@ internal sealed class DeviceViewModel : ObservableObject, IDisposable
         catch (Exception e)
         {
             // Usually the device went away mid-enumeration; the device list refresh removes it.
-            Log.Error("Session sync for " + _name, e);
+            Log.Error("Session sync for " + (_name.Length > 0 ? _name : Id), e);
         }
     }
 

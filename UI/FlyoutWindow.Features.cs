@@ -115,13 +115,13 @@ public partial class FlyoutWindow
         StopRecording();
         LeaveFeaturePages();
         fill();
-        SettingsView.Visibility = Visibility.Collapsed;
+        SettingsView.Visibility = SettingsPageView.Visibility = Visibility.Collapsed;
         MixerView.Visibility = Visibility.Collapsed;
         page.Visibility = Visibility.Visible;
     }, SlideDistance);
 
     private void OnFeatureBackClick(object sender, RoutedEventArgs e) =>
-        ChangeContent(() => SetSettingsVisible(true), -SlideDistance);
+        ReturnToSettingsPage();
 
     private void OnEditFeatureClick(object sender, RoutedEventArgs e)
     {
@@ -194,7 +194,7 @@ public partial class FlyoutWindow
         StopRecording();
         CurrentApp.Profiles.Remove(profile);
         CurrentApp.ApplyProfileHotkeys();
-        ChangeContent(() => SetSettingsVisible(true), -SlideDistance);
+        ReturnToSettingsPage();
     }
 
     // --- Device rules ---
@@ -274,7 +274,7 @@ public partial class FlyoutWindow
         _editingRule = null;
         _settings.Save();
         CurrentApp.DeviceRules.Reconfigure();
-        ChangeContent(() => SetSettingsVisible(true), -SlideDistance);
+        ReturnToSettingsPage();
     }
 
     // --- Auto-ducking ---
@@ -320,7 +320,8 @@ public partial class FlyoutWindow
     // Live reading next to the threshold, so it can be set just above the app's background noise.
     private void ShowTriggerLevel(int? level)
     {
-        if (!IsVisible || SettingsView.Visibility != Visibility.Visible || DuckingPanel.Visibility != Visibility.Visible)
+        if (!IsVisible || SettingsPageView.Visibility != Visibility.Visible || _settingsPage != DuckingPage
+            || DuckingPanel.Visibility != Visibility.Visible)
             return;
         DuckTriggerNow.Text = level == null ? "No call app is playing right now."
             : $"Loudest call app right now: {level}" + (level > 0 && level >= _settings.DuckThreshold ? " (ducking)" : "");
@@ -366,24 +367,29 @@ public partial class FlyoutWindow
     {
         string? tag = (sender as FrameworkElement)?.Tag as string;
         if (AppListFor(tag) is not { } list) return;
-        List<AppRef> running = CurrentApp.Apps.Running()
-            .Where(a => !list.Any(x => string.Equals(x.Key, a.Key, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+        ShowRunningAppsMenu((UIElement)sender, list.Select(a => a.Key), app =>
+        {
+            list.Add(app);
+            AppListChanged(tag);
+        });
+    }
+
+    /// <summary>Offers the running apps, leaving out those already on the list being added to.</summary>
+    private void ShowRunningAppsMenu(UIElement anchor, IEnumerable<string> listed, Action<AppRef> add)
+    {
+        var skip = listed.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<AppRef> running = CurrentApp.Apps.Running().Where(a => !skip.Contains(a.Key)).ToList();
 
         ContextMenu menu = Menus.Create();
         menu.Items.Add(Menus.Caption("Running apps"));
         foreach (AppRef app in running)
         {
             AppRef chosen = app;
-            menu.Items.Add(Menus.Item(app.Name, () =>
-            {
-                list.Add(chosen);
-                AppListChanged(tag);
-            }));
+            menu.Items.Add(Menus.Item(app.Name, () => add(chosen)));
         }
         if (running.Count == 0)
             menu.Items.Add(new MenuItem { Header = "Start the app, then add it here", IsEnabled = false });
-        menu.PlacementTarget = (UIElement)sender;
+        menu.PlacementTarget = anchor;
         menu.Placement = PlacementMode.Bottom;
         menu.IsOpen = true;
     }

@@ -18,11 +18,20 @@ public partial class FlyoutWindow
     private sealed record DeviceLayoutItem(string Id, string Name, bool IsInput, bool IsHidden, bool IsDefault,
         bool CanMoveUp, bool CanMoveDown);
 
+    /// <summary>One entry in the settings menu and the page it opens.</summary>
+    /// <param name="State">"On" or "Off" for a feature, else empty.</param>
+    private sealed record SettingsMenuItem(string Title, string Summary, string State, StackPanel Page);
+
+    /// <summary>One app that has shortcuts, on the shortcuts page.</summary>
+    private sealed record AppShortcutsItem(AppPref App, string Name, string? Detail);
+
     private HotkeyRow[] _hotkeyRows = Array.Empty<HotkeyRow>();
     private HotkeyRow[] _appHotkeyRows = Array.Empty<HotkeyRow>();
     private HotkeyRow? _recording;
     private AppPref? _shortcutsApp;        // whose shortcuts the shortcuts page shows
     private bool _shortcutsFromSettings;   // where its back button goes
+
+    private StackPanel? _settingsPage;     // the page open from the settings menu; null = the menu itself
 
     private bool RecordingHotkey => _recording != null;
 
@@ -82,8 +91,15 @@ public partial class FlyoutWindow
         ChangeContent(() => StartupPrompt.Visibility = Visibility.Collapsed);
     }
 
-    private void SetSettingsVisible(bool visible)
+    /// <summary>Shows the settings, or the mixer.</summary>
+    /// <param name="page">The settings page to show instead of the menu.</param>
+    private void SetSettingsVisible(bool visible, StackPanel? page = null)
     {
+        StopRecording();
+        // First, so the lists below show what was changed on those pages.
+        LeaveShortcutsPage();
+        LeaveFeaturePages();
+        _settingsPage = visible ? page : null;
         if (visible)
         {
             StartupToggle.IsChecked = StartupRegistration.IsEnabled;
@@ -91,6 +107,7 @@ public partial class FlyoutWindow
             ScrollToggle.IsChecked = _settings.ScrollOnTrayIcon;
             ReplaceIconToggle.IsChecked = _settings.ReplaceWindowsIcon;
             WindowsIconToggle.IsChecked = _settings.UseWindowsIcon;
+            WindowsIconRow.IsEnabled = _settings.ReplaceWindowsIcon;
             foreach (HotkeyRow row in _hotkeyRows)
             {
                 row.Hint.Text = row.HintText;
@@ -103,15 +120,58 @@ public partial class FlyoutWindow
             Version? version = Assembly.GetExecutingAssembly().GetName().Version;
             VersionText.Text = $"Soundbar {version?.ToString(3)}";
         }
-        else
-        {
-            StopRecording();
-        }
-        LeaveShortcutsPage();
-        LeaveFeaturePages();
-        SettingsView.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (visible) ShowSettingsMenu();
+        SettingsView.Visibility = visible && _settingsPage == null ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPageView.Visibility = _settingsPage != null ? Visibility.Visible : Visibility.Collapsed;
         MixerView.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    /// <summary>Fills in the settings menu, and the open page's title with it.</summary>
+    private void ShowSettingsMenu()
+    {
+        static string OnOff(bool on) => on ? "On" : "Off";
+        var menu = new SettingsMenuItem[]
+        {
+            new("General", "Startup, taskbar icon, profiles, rules and calls", "", GeneralPage),
+            new("Shortcuts", "Open Soundbar, mute the microphone, control apps", "", ShortcutsPage),
+            new("Devices and hidden apps", "What the mixer shows, and in what order", "", DevicesPage),
+        };
+        // These are listed on the General page.
+        var automatic = new SettingsMenuItem[]
+        {
+            new("Audio profiles", "Switch devices and volumes as a set", OnOff(_settings.ProfilesEnabled), ProfilesPage),
+            new("Device rules", "React when a device connects", OnOff(_settings.DeviceRulesEnabled), RulesPage),
+            new("Lower music during calls", "Turn other apps down while a call app plays", OnOff(_settings.DuckingEnabled), DuckingPage),
+        };
+        SettingsMenu.ItemsSource = menu;
+        AutomaticMenu.ItemsSource = automatic;
+        foreach (SettingsMenuItem item in menu.Concat(automatic))
+        {
+            bool open = item.Page == _settingsPage;
+            item.Page.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            if (open) SettingsPageTitle.Text = item.Title;
+        }
+    }
+
+    private void OnSettingsMenuClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SettingsMenuItem item) return;
+        ChangeContent(() =>
+        {
+            SetSettingsVisible(true, item.Page);
+            SettingsPageView.ScrollToTop();
+        }, SlideDistance);
+    }
+
+    private void OnSettingsPageBackClick(object sender, RoutedEventArgs e)
+    {
+        // The automatic features are opened from the General page, the rest from the menu.
+        bool fromGeneral = _settingsPage == ProfilesPage || _settingsPage == RulesPage || _settingsPage == DuckingPage;
+        ChangeContent(() => SetSettingsVisible(true, fromGeneral ? GeneralPage : null), -SlideDistance);
+    }
+
+    /// <summary>Goes back from a page opened from a settings page (a profile, a rule, an app's shortcuts).</summary>
+    private void ReturnToSettingsPage() => ChangeContent(() => SetSettingsVisible(true, _settingsPage), -SlideDistance);
 
     /// <summary>Opens the shortcuts page for one app.</summary>
     /// <param name="fromSettings">Its back button returns to settings rather than the mixer.</param>
@@ -128,7 +188,7 @@ public partial class FlyoutWindow
                 row.Hint.Text = row.HintText;
                 UpdateHotkeyButton(row);
             }
-            SettingsView.Visibility = Visibility.Collapsed;
+            SettingsView.Visibility = SettingsPageView.Visibility = Visibility.Collapsed;
             MixerView.Visibility = Visibility.Collapsed;
             ShortcutsView.Visibility = Visibility.Visible;
         }, SlideDistance);
@@ -136,8 +196,8 @@ public partial class FlyoutWindow
 
     private void OnShortcutsBackClick(object sender, RoutedEventArgs e)
     {
-        bool toSettings = _shortcutsFromSettings;
-        ChangeContent(() => SetSettingsVisible(toSettings), -SlideDistance);
+        if (_shortcutsFromSettings) ReturnToSettingsPage();
+        else ChangeContent(() => SetSettingsVisible(false), -SlideDistance);
     }
 
     private void LeaveShortcutsPage()
@@ -154,15 +214,20 @@ public partial class FlyoutWindow
 
     private void ShowAppShortcutsList()
     {
-        List<AppPref> apps = AppPrefs.All.Where(p => p.HasShortcuts)
-            .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        List<AppShortcutsItem> apps = AppPrefs.All.Where(p => p.HasShortcuts)
+            .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(p => new AppShortcutsItem(p, p.Name, ShortcutText.Describe(p))).ToList();
         AppShortcutsList.ItemsSource = apps;
-        AppShortcutsSection.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AppShortcutsHint.Visibility = apps.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private void OnAddAppShortcutsClick(object sender, RoutedEventArgs e) =>
+        ShowRunningAppsMenu((UIElement)sender, AppPrefs.All.Where(p => p.HasShortcuts).Select(p => p.Key),
+            app => ShowAppShortcuts(app.Key, app.Name, true));
 
     private void OnEditAppShortcutsClick(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is AppPref app) ShowAppShortcuts(app.Key, app.Name, true);
+        if ((sender as FrameworkElement)?.DataContext is AppShortcutsItem item) ShowAppShortcuts(item.App.Key, item.Name, true);
     }
 
     // Settings comes in from the right and the mixer comes back from the left, like turning a page.
@@ -207,6 +272,7 @@ public partial class FlyoutWindow
     {
         _settings.ReplaceWindowsIcon = ReplaceIconToggle.IsChecked == true;
         _settings.Save();
+        WindowsIconRow.IsEnabled = _settings.ReplaceWindowsIcon;
         CurrentApp.ApplyCoverSetting();
     }
 
@@ -371,7 +437,7 @@ public partial class FlyoutWindow
     private void ShowHiddenApps()
     {
         HiddenAppsList.ItemsSource = HiddenApps.All.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        HiddenAppsSection.Visibility = HiddenApps.All.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HiddenAppsHint.Visibility = HiddenApps.All.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnShowHiddenAppClick(object sender, RoutedEventArgs e)

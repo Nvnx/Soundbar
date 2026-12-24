@@ -58,19 +58,28 @@ internal sealed class TrayIcon : IDisposable
     public event Action<int>? HotKey;
     public event Action? AppearanceChanged;
 
-    /// <summary>Shows the speaker mark with its slider knob at the volume (0-100), tinted for the taskbar theme.</summary>
-    public void Update(int volume, bool muted, string tip, bool lightTaskbar, bool windowsStyle = false)
+    /// <summary>
+    /// Shows the speaker mark with its slider knob at the volume (0-100), or Soundbar's logo,
+    /// tinted for the taskbar theme.
+    /// </summary>
+    /// <param name="logo">Show the logo, which looks the same at any volume.</param>
+    public void Update(int volume, bool muted, string tip, bool lightTaskbar, bool windowsStyle = false,
+        bool logo = false)
     {
         // Rendering is the expensive part: redraw only when the picture would actually differ.
         IntPtr old = IntPtr.Zero;
         int size = Native.GetSystemMetrics(Native.SM_CXSMICON);
         int knobStep = (int)Math.Round(volume / 100.0 * SpeakerIcon.KnobSteps(size));
-        string look = windowsStyle ? "w" + SpeakerIcon.WindowsGlyph(volume, muted) : $"{knobStep}{muted}";
+        string look = logo ? "logo" : windowsStyle ? "w" + SpeakerIcon.WindowsGlyph(volume, muted) : $"{knobStep}{muted}";
         var rendered = (look, lightTaskbar, size);
         if (_icon == IntPtr.Zero || rendered != _rendered)
         {
             old = _icon;
-            _icon = RenderSpeaker(volume, muted, lightTaskbar, windowsStyle);
+            _icon = Render(lightTaskbar, (dc, pixels, brush) =>
+            {
+                if (logo) LogoIcon.Draw(dc, pixels, brush);
+                else SpeakerIcon.Draw(dc, pixels, brush, volume, muted, windowsStyle);
+            });
             _rendered = rendered;
         }
         _tip = tip.Length > 120 ? tip[..120] : tip;
@@ -277,14 +286,14 @@ internal sealed class TrayIcon : IDisposable
     private bool CursorOverIcon() =>
         RefreshIconRect() && Native.GetCursorPos(out POINT cursor) && _iconRect.Contains(cursor);
 
-    private static IntPtr RenderSpeaker(int volume, bool muted, bool lightTaskbar, bool windowsStyle)
+    private static IntPtr Render(bool lightTaskbar, Action<DrawingContext, int, Brush> draw)
     {
         int size = Math.Max(16, Native.GetSystemMetrics(Native.SM_CXSMICON));
         Brush brush = lightTaskbar ? Brushes.Black : Brushes.White;
 
         var visual = new DrawingVisual();
         using (DrawingContext dc = visual.RenderOpen())
-            SpeakerIcon.Draw(dc, size, brush, volume, muted, windowsStyle);
+            draw(dc, size, brush);
 
         var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
