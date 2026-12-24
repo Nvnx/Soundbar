@@ -336,6 +336,9 @@ public partial class FlyoutWindow
             Key.CapsLock => "CapsLock",
             Key.PrintScreen => "PrintScreen",
             Key.Back => "Backspace",
+            Key.VolumeUp => "Volume up",
+            Key.VolumeDown => "Volume down",
+            Key.VolumeMute => "Volume mute",
             _ => key.ToString(),
         };
     }
