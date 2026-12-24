@@ -10,7 +10,6 @@ namespace Soundbar.UI;
 // The settings page shown inside the flyout.
 public partial class FlyoutWindow
 {
-    private const int ModAlt = 1, ModControl = 2, ModShift = 4, ModWin = 8;
     /// <summary>One shortcut on the settings page: its controls and where it is stored.</summary>
     private sealed record HotkeyRow(Button Button, Button Clear, TextBlock Hint, string HintText,
         Func<(int Modifiers, int Key)> Get, Action<int, int> Set, Func<bool> Apply);
@@ -150,6 +149,7 @@ public partial class FlyoutWindow
         // Opening the page for an app adds an entry for it; drop it again if nothing was set.
         AppPrefs.Prune();
         _settings.Save();
+        _viewModel.RefreshShortcuts();
     }
 
     private void ShowAppShortcutsList()
@@ -256,10 +256,10 @@ public partial class FlyoutWindow
 
         int modifiers = 0;
         ModifierKeys held = Keyboard.Modifiers;
-        if (held.HasFlag(ModifierKeys.Control)) modifiers |= ModControl;
-        if (held.HasFlag(ModifierKeys.Alt)) modifiers |= ModAlt;
-        if (held.HasFlag(ModifierKeys.Shift)) modifiers |= ModShift;
-        if (held.HasFlag(ModifierKeys.Windows)) modifiers |= ModWin;
+        if (held.HasFlag(ModifierKeys.Control)) modifiers |= ShortcutText.Control;
+        if (held.HasFlag(ModifierKeys.Alt)) modifiers |= ShortcutText.Alt;
+        if (held.HasFlag(ModifierKeys.Shift)) modifiers |= ShortcutText.Shift;
+        if (held.HasFlag(ModifierKeys.Windows)) modifiers |= ShortcutText.Win;
 
         bool functionKey = key is >= Key.F1 and <= Key.F24;
         if (modifiers == 0 && !functionKey)
@@ -305,42 +305,7 @@ public partial class FlyoutWindow
             return;
         }
 
-        var parts = new List<string>();
-        if ((modifiers & ModControl) != 0) parts.Add("Ctrl");
-        if ((modifiers & ModAlt) != 0) parts.Add("Alt");
-        if ((modifiers & ModShift) != 0) parts.Add("Shift");
-        if ((modifiers & ModWin) != 0) parts.Add("Win");
-        parts.Add(KeyName(key));
-        row.Button.Content = string.Join(" + ", parts);
-    }
-
-    /// <summary>What a key is called on the shortcut button: "1" rather than "D1", ";" rather than "Oem1".</summary>
-    private static string KeyName(int virtualKey)
-    {
-        Key key = KeyInterop.KeyFromVirtualKey(virtualKey);
-        if (key is >= Key.D0 and <= Key.D9) return ((char)('0' + (key - Key.D0))).ToString();
-        if (key is >= Key.NumPad0 and <= Key.NumPad9) return "Num " + (key - Key.NumPad0);
-        if (key.ToString().StartsWith("Oem", StringComparison.Ordinal))
-        {
-            // The character this key types on the current keyboard layout.
-            const uint virtualKeyToChar = 2;
-            uint character = Native.MapVirtualKey((uint)virtualKey, virtualKeyToChar) & 0xFFFF;
-            if (character > ' ') return char.ToUpperInvariant((char)character).ToString();
-        }
-        // These share a value with an older name, and which of the two ToString picks is not defined.
-        return key switch
-        {
-            Key.PageUp => "PageUp",
-            Key.PageDown => "PageDown",
-            Key.Enter => "Enter",
-            Key.CapsLock => "CapsLock",
-            Key.PrintScreen => "PrintScreen",
-            Key.Back => "Backspace",
-            Key.VolumeUp => "Volume up",
-            Key.VolumeDown => "Volume down",
-            Key.VolumeMute => "Volume mute",
-            _ => key.ToString(),
-        };
+        row.Button.Content = ShortcutText.Describe(modifiers, key);
     }
 
     private void ShowDeviceLayout()

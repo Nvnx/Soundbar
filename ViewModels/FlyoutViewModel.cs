@@ -130,6 +130,12 @@ internal sealed class FlyoutViewModel : ObservableObject
 
     private IEnumerable<AppViewModel> AllApps() => _playback.Devices.SelectMany(d => d.Apps);
 
+    /// <summary>An app's shortcuts were changed: show the new ones under it.</summary>
+    public void RefreshShortcuts()
+    {
+        foreach (AppViewModel app in AllApps()) app.RefreshShortcuts();
+    }
+
     /// <summary>Notes which apps are making sound, on every device, then updates the active list.</summary>
     private void CheckActivity()
     {

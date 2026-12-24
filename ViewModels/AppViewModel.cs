@@ -99,6 +99,17 @@ internal sealed class AppViewModel : ObservableObject
         if (AppPrefs.LockedVolume(Key) is int locked && locked != _volume) Volume = locked;
     }
 
+    /// <summary>This app's shortcuts, shown under it; null when it has none.</summary>
+    public string? Shortcuts => ShortcutText.Describe(AppPrefs.Find(Key));
+
+    public bool HasShortcuts => Shortcuts != null;
+
+    public void RefreshShortcuts()
+    {
+        Raise(nameof(Shortcuts));
+        Raise(nameof(HasShortcuts));
+    }
+
     /// <summary>When this app last made a sound (Environment.TickCount64).</summary>
     public long LastHeard => _lastHeard;
 

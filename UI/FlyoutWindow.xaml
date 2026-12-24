@@ -125,11 +125,16 @@
                 <TextBlock x:Name="Level" Grid.Column="2" Text="{Binding Volume}" HorizontalAlignment="Right"
                            VerticalAlignment="Bottom" Margin="0,0,0,8"
                            Foreground="{DynamicResource Brush.TextSecondary}" />
-                <!-- In the active list, the device an app plays on when that is not the default -->
-                <TextBlock x:Name="DeviceTag" Grid.Row="1" Grid.Column="1" Margin="9,-3,0,7"
-                           Text="{Binding OtherDeviceName}" FontSize="11" TextTrimming="CharacterEllipsis"
-                           Visibility="Collapsed" IsHitTestVisible="False"
-                           Foreground="{DynamicResource Brush.TextTertiary}" />
+                <StackPanel x:Name="Tags" Grid.Row="1" Grid.Column="1" Margin="9,-3,0,7" Visibility="Collapsed"
+                            IsHitTestVisible="False">
+                    <!-- In the active list, the device an app plays on when that is not the default -->
+                    <TextBlock x:Name="DeviceTag" Text="{Binding OtherDeviceName}" FontSize="11"
+                               TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+                               Foreground="{DynamicResource Brush.TextTertiary}" />
+                    <TextBlock x:Name="ShortcutTag" Text="{Binding Shortcuts}" FontSize="11"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.TextTertiary}" />
+                </StackPanel>
             </Grid>
             <DataTemplate.Triggers>
                 <MultiDataTrigger>
@@ -138,8 +143,15 @@
                                    Value="Active" />
                         <Condition Binding="{Binding PlaysElsewhere}" Value="True" />
                     </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Tags" Property="Visibility" Value="Visible" />
                     <Setter TargetName="DeviceTag" Property="Visibility" Value="Visible" />
                 </MultiDataTrigger>
+                <DataTrigger Binding="{Binding HasShortcuts}" Value="True">
+                    <Setter TargetName="Tags" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasShortcuts}" Value="False">
+                    <Setter TargetName="ShortcutTag" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsHidden}" Value="True">
                     <Setter TargetName="Row" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
