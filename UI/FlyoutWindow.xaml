@@ -216,8 +216,9 @@
         <Grid>
           <!-- Settings page, swapped in place of the mixer by the gear button -->
           <!-- Wheel-scrolls (no bar) when the device lists make it taller than the screen -->
-          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <StackPanel x:Name="SettingsView" Visibility="Collapsed" Margin="0,0,0,12">
+          <ScrollViewer x:Name="SettingsView" Visibility="Collapsed"
+                        VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <StackPanel Margin="0,0,0,12">
             <DockPanel Margin="6,6,12,4">
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="32" Height="32"
                         FontSize="12" Content="&#xE72B;" Click="OnSettingsBackClick" ToolTip="Back"
@@ -510,8 +511,9 @@
           </StackPanel>
 
           <!-- One audio profile, opened from settings -->
-          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <StackPanel x:Name="ProfileView" Visibility="Collapsed" Margin="0,0,0,12">
+          <ScrollViewer x:Name="ProfileView" Visibility="Collapsed"
+                        VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <StackPanel Margin="0,0,0,12">
             <DockPanel Margin="6,6,12,4">
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="32" Height="32"
                         FontSize="12" Content="&#xE72B;" Click="OnFeatureBackClick" ToolTip="Back"
@@ -552,8 +554,9 @@
           </ScrollViewer>
 
           <!-- One device rule, opened from settings -->
-          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <StackPanel x:Name="RuleView" Visibility="Collapsed" Margin="0,0,0,12">
+          <ScrollViewer x:Name="RuleView" Visibility="Collapsed"
+                        VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <StackPanel Margin="0,0,0,12">
             <DockPanel Margin="6,6,12,4">
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="32" Height="32"
                         FontSize="12" Content="&#xE72B;" Click="OnFeatureBackClick" ToolTip="Back"
@@ -592,8 +595,9 @@
           </ScrollViewer>
 
           <!-- Which apps trigger auto-ducking and which get lowered -->
-          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <StackPanel x:Name="DuckingView" Visibility="Collapsed" Margin="0,0,0,12">
+          <ScrollViewer x:Name="DuckingView" Visibility="Collapsed"
+                        VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <StackPanel Margin="0,0,0,12">
             <DockPanel Margin="6,6,12,4">
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="32" Height="32"
                         FontSize="12" Content="&#xE72B;" Click="OnFeatureBackClick" ToolTip="Back"
